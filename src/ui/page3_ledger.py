@@ -113,7 +113,7 @@ def render_page3(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar, width="stretch")
+        st.plotly_chart(fig_bar)
 
     st.write("")
 
@@ -148,7 +148,7 @@ def render_page3(reset_callback):
                 height=320,
                 margin=dict(l=10, r=10, t=10, b=40),
             )
-            st.plotly_chart(fig_donut, width="stretch")
+            st.plotly_chart(fig_donut)
 
     with col_split:
         with st.container(border=True, height=410):
