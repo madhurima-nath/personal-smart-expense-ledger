@@ -22,7 +22,6 @@ category_icons = {
     "Fees & Misc": "📎",
 }
 
-
 def render_page3(reset_callback):
     df = st.session_state.get("ledger_df")
     if df is None or df.empty:
@@ -41,7 +40,7 @@ def render_page3(reset_callback):
             for idx, (label, preview_df) in enumerate(st.session_state["demo_previews"].items()):
                 with cols[idx]:
                     st.markdown(f"**{label}**")
-                    st.dataframe(preview_df, hide_index=True, use_container_width=True)
+                    st.dataframe(preview_df, hide_index=True, width="stretch")
 
     st.write("")
 
@@ -114,7 +113,7 @@ def render_page3(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig_bar, width="stretch", config={"displayModeBar": False})
 
     st.write("")
 
@@ -150,7 +149,7 @@ def render_page3(reset_callback):
                 height=290,
                 margin=dict(l=10, r=10, t=10, b=10),
             )
-            st.plotly_chart(fig_donut, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig_donut, width="stretch", config={"displayModeBar": False})
 
     with col_split:
         with st.container(border=True, height=380):
@@ -232,7 +231,7 @@ def render_page3(reset_callback):
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
     with col_btn:
-        if st.button("Start Over", use_container_width=True):
+        if st.button("Start Over", width="stretch"):
             reset_callback()
             st.rerun()
 

@@ -1,4 +1,3 @@
-import pandas as pd
 import streamlit as st
 
 from core.categoriser import categorise_transactions
@@ -60,7 +59,6 @@ us_states = [
     "Wyoming",
 ]
 
-
 def render_page2(reset_callback):
     render_header()
 
@@ -74,7 +72,7 @@ def render_page2(reset_callback):
         city = st.text_input(
             "City",
             value=st.session_state["home_city"],
-            placeholder="e.g. Columbus",
+            placeholder="e.g. New York",
             label_visibility="collapsed",
         )
     with col_state:
@@ -90,64 +88,33 @@ def render_page2(reset_callback):
     st.session_state["home_city"] = city.strip()
     st.session_state["home_state"] = state
 
-    # 2. Quick Question
-    st.subheader("2. Quick Question")
-    has_trips = st.radio(
-        "Any trips/vacation expenses?",
-        options=["No", "Yes"],
-        index=0 if st.session_state["has_trips"] == "No" else 1,
-        horizontal=True,
-    )
-    st.session_state["has_trips"] = has_trips
-
     normalised_df = normalise_ledgers(st.session_state["raw_dfs"])
     min_dt = normalised_df["Date"].min().date()
     max_dt = normalised_df["Date"].max().date()
 
-    user_trip_ranges = []
-    if has_trips == "Yes":
-        trip_dates = st.date_input(
-            "Select or type trip date range",
-            value=(min_dt, min_dt),
-            min_value=min_dt,
-            max_value=max_dt,
-        )
-        if isinstance(trip_dates, tuple) and len(trip_dates) == 2:
-            user_trip_ranges.append((pd.Timestamp(trip_dates[0]), pd.Timestamp(trip_dates[1])))
-
-    preview_df = categorise_transactions(
-        normalised_df,
-        home_city=st.session_state["home_city"],
-        home_state=st.session_state["home_state"],
-        user_trip_ranges=user_trip_ranges,
-    )
-
-    # 3. Quick Summary
-    st.subheader("3. Quick Summary")
+    # 2. Quick Summary
+    st.subheader("2. Quick Summary")
     num_months = max(1, round(((max_dt - min_dt).days + 1) / 30.44))
     with st.container(border=True):
         st.write(f"**Files uploaded:** {st.session_state['file_count']} files")
         st.write(f"**Date range:** {min_dt.strftime('%d %b %Y')} to {max_dt.strftime('%d %b %Y')} ({num_months} months)")
 
-        trip_rows = preview_df[preview_df["Category"] == "Travel & Trips"]
-        st.write("**Trips / Bookings / Vacation:**")
-        if trip_rows.empty:
-            st.write("No trip dates or advance travel bookings identified.")
-        else:
-            for _, row in trip_rows.sort_values("Date").iterrows():
-                st.write(f"- {row['Date'].strftime('%d %b %Y')}: {row['Description']} (${row['Amount']:,.2f})")
-
     st.write("")
     col_left, _, col_right = st.columns([1, 2, 1])
     with col_left:
-        if st.button("Start Over", use_container_width=True):
+        if st.button("Start Over", width="stretch"):
             reset_callback()
             st.rerun()
 
     with col_right:
         ready = bool(st.session_state["home_city"]) and bool(st.session_state["home_state"])
-        if st.button("Generate Ledger", type="primary", disabled=not ready, use_container_width=True):
-            st.session_state["ledger_df"] = preview_df
+        if st.button("Generate Ledger", type="primary", disabled=not ready, width="stretch"):
+            categorised_df = categorise_transactions(
+                normalised_df,
+                home_city=st.session_state["home_city"],
+                home_state=st.session_state["home_state"],
+            )
+            st.session_state["ledger_df"] = categorised_df
             st.session_state["page"] = 3
             st.rerun()
 

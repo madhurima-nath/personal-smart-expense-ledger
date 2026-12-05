@@ -9,7 +9,6 @@ def render_page1():
         "Combine and analyse transactions across multiple credit and debit cards in one unified ledger."
     )
 
-    # Show floating modal if an upload failed, while keeping Page 1 visible underneath
     if st.session_state.get("error_message"):
         render_floating_error()
 
@@ -25,7 +24,7 @@ def render_page1():
             st.subheader("Explore Sample")
             st.write("View a pre-loaded multi-card expense ledger immediately.")
             st.write("")
-            if st.button("Demo Expense Ledger", use_container_width=True):
+            if st.button("Demo Expense Ledger", width="stretch"):
                 demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
                 st.session_state["is_demo"] = True
                 st.session_state["ledger_df"] = demo_df

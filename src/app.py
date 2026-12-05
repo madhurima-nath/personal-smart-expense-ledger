@@ -16,6 +16,7 @@ st.markdown(
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         header {visibility: hidden;}
+        [data-testid="stHeaderActionElements"] {display: none !important;}
         .block-container {
             padding-top: 1.5rem;
             padding-bottom: 2rem;
@@ -31,11 +32,19 @@ st.markdown(
             font-size: 0.95rem;
             font-weight: 500;
         }
+        [data-testid="stFileUploaderDropzoneInstructions"] div small {
+            display: none;
+        }
+        [data-testid="stFileUploaderDropzoneInstructions"] div::after {
+            content: "Limit 10MB per file • CSV";
+            font-size: 0.8rem;
+            color: #64748B;
+            display: block;
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
-
 
 def init_session():
     defaults = {
@@ -46,20 +55,16 @@ def init_session():
         "error_message": None,
         "home_city": "",
         "home_state": "",
-        "has_trips": "No",
-        "trip_ranges": [],
         "ledger_df": None,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
-
 def reset_session():
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     init_session()
-
 
 init_session()
 

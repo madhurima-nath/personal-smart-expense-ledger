@@ -5,7 +5,7 @@ from rapidfuzz import fuzz
 travel_merchants = [
     "delta air", "united air", "american air", "jetblue", "southwest",
     "chase travel", "booking.com", "expedia", "airbnb", "marriott", "hilton",
-    "hyatt", "islandpackers", "gateway arch", "lax flyaway"
+    "hyatt", "gateway arch", "lax flyaway"
 ]
 
 metro_transit_by_state = {
@@ -112,12 +112,11 @@ def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
     home_state: str,
-    user_trip_ranges: list = None,
 ) -> pd.DataFrame:
     """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank-Standard Categories."""
     result = df.copy()
-    user_trip_ranges = user_trip_ranges or []
     home_state_lower = home_state.strip().lower()
+    home_transit_tokens = set(metro_transit_by_state.get(home_state_lower, []))
     recurring_merchants = _detect_recurring_merchants(result)
 
     categories = []
@@ -125,21 +124,25 @@ def categorise_transactions(
     is_fixed_flags = []
 
     for _, row in result.iterrows():
-        dt = row["Date"]
         desc_lower = row["Description"].lower()
         clean_merch = re.sub(r"\d+", "", desc_lower).strip()
         is_recurring = clean_merch in recurring_merchants
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
+
+        # Only treat transit as out-of-town if it belongs exclusively to another state
         is_foreign_transit = False
         for state_code, tokens in metro_transit_by_state.items():
-            if state_code != home_state_lower and any(tok in desc_lower for tok in tokens):
-                is_foreign_transit = True
+            if state_code == home_state_lower:
+                continue
+            for tok in tokens:
+                if tok not in home_transit_tokens and tok in desc_lower:
+                    is_foreign_transit = True
+                    break
+            if is_foreign_transit:
                 break
 
-        in_trip_window = any(start <= dt <= end for start, end in user_trip_ranges)
-
-        if (is_travel_merchant or is_foreign_transit or in_trip_window) and not is_recurring:
+        if (is_travel_merchant or is_foreign_transit) and not is_recurring:
             cat, subcat = "Travel & Trips", "Travel & Trips"
         else:
             cat, subcat = _match_category(desc_lower)

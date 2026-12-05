@@ -2,12 +2,11 @@ import re
 import pandas as pd
 
 payment_exclusion_pattern = re.compile(
-    r"\b(autopay|automatic payment|ach deposit|ach payment|directpay|"
+    r"\b(?:autopay|automatic payment|ach deposit|ach payment|directpay|"
     r"payment thank you|online payment|bill payment|credit card payment|"
     r"daily cash adjustment|cashback redemption|reward redemption)\b",
     re.IGNORECASE,
 )
-
 
 def normalise_ledgers(raw_dfs: list) -> pd.DataFrame:
     """Standardises sign polarity across multiple card CSVs, removes card payments, and deduplicates overlaps."""
