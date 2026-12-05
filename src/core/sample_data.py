@@ -4,8 +4,10 @@ from core.categoriser import categorise_transactions
 from core.normaliser import normalise_ledgers
 from core.validator import validate_uploaded_files
 
+
 class _MemoryCsvFile:
     """Lightweight wrapper simulating an uploaded CSV file with distinct schema and sign formatting."""
+
     def __init__(self, name: str, csv_text: str):
         self.name = name
         self._bytes = csv_text.encode("utf-8")
@@ -13,6 +15,7 @@ class _MemoryCsvFile:
 
     def getvalue(self) -> bytes:
         return self._bytes
+
 
 def load_demo_dataset():
     """Simulates 3 raw CSV exports with different schemas and sign rules, returning the unified ledger and schema previews."""
