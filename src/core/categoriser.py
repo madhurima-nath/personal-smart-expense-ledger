@@ -218,7 +218,8 @@ def categorise_transactions(
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
-        result["Category"] = categories
-        result["SubCategory"] = subcategories
-        result["IsFixed"] = is_fixed_flags
-        return result
+
+    result["Category"] = categories
+    result["SubCategory"] = subcategories
+    result["IsFixed"] = is_fixed_flags
+    return result
