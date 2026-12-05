@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <title>Personal Smart Expense Ledger</title>
+    <link
+      rel="stylesheet"
+      href="https://jsdelivr.net"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="https://jsdelivr.net"></script>
+    <script>
+      stlite.mount(
+        {
+          requirements: ["pandas", "plotly", "rapidfuzz"],
+          entrypoint: "src/app.py",
+          files: {
+            "src/app.py": { url: "./src/app.py" },
+            "src/ui/__init__.py": "",
+            "src/ui/components.py": { url: "./src/ui/components.py" },
+            "src/ui/page1_upload.py": { url: "./src/ui/page1_upload.py" },
+            "src/ui/page2_setup.py": { url: "./src/ui/page2_setup.py" },
+            "src/ui/page3_ledger.py": { url: "./src/ui/page3_ledger.py" },
+            "src/core/__init__.py": "",
+            "src/core/validator.py": { url: "./src/core/validator.py" },
+            "src/core/normaliser.py": { url: "./src/core/normaliser.py" },
+            "src/core/categoriser.py": { url: "./src/core/categoriser.py" },
+            "src/core/analytics.py": { url: "./src/core/analytics.py" },
+            "src/core/sample_data.py": { url: "./src/core/sample_data.py" },
+          },
+        },
+        document.getElementById("root")
+      );
+    </script>
+  </body>
+</html>
