@@ -28,7 +28,7 @@ ssn_pattern = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 email_pattern = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
 phone_pattern = re.compile(r"(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}")
 address_pattern = re.compile(
-    r"\b\d{1,6}\s+[a-z0-9\s]{2,25}\s+(?:st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|apt|suite)\b",
+    r"(?:^|\n|,)\s*\d{1,5}\s+[a-z0-9\s]{2,25}\s+(?:street|avenue|boulevard|road|drive|lane|apt|suite)\b",
     re.IGNORECASE,
 )
 
@@ -37,7 +37,6 @@ description_aliases = {"description", "merchant", "merchant name", "payee", "ori
 amount_aliases = {"amount", "transaction amount"}
 debit_aliases = {"debit", "withdrawals", "charge"}
 credit_aliases = {"credit", "deposits", "payment"}
-
 
 def validate_uploaded_files(uploaded_files):
     """Validates uploaded CSV files for format, PII, checking/savings records, schema, and 12-month window."""
@@ -91,7 +90,8 @@ def validate_uploaded_files(uploaded_files):
         if not date_col or not desc_col or (not amt_col and not (debit_col or credit_col)):
             return False, f"File rejected: Invalid or missing transaction details. {standard_rejection_suffix}"
 
-        sample_str = " ".join(df.astype(str).fillna("").values.flatten().tolist())
+        cell_values = df.astype(str).fillna("").values.flatten().tolist()
+        sample_str = "\n".join(cell_values)
         if (
             card_number_pattern.search(sample_str)
             or ssn_pattern.search(sample_str)

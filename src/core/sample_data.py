@@ -4,7 +4,6 @@ from core.categoriser import categorise_transactions
 from core.normaliser import normalise_ledgers
 from core.validator import validate_uploaded_files
 
-
 class _MemoryCsvFile:
     """Lightweight wrapper simulating an uploaded CSV file with distinct schema and sign formatting."""
 
@@ -15,7 +14,6 @@ class _MemoryCsvFile:
 
     def getvalue(self) -> bytes:
         return self._bytes
-
 
 def load_demo_dataset():
     """Simulates 3 raw CSV exports with clearly different schemas and realistic NYC spending ratios."""
@@ -100,7 +98,7 @@ def load_demo_dataset():
 05/23/2026,LYFT RIDE,Travel,-64.80
 06/10/2026,OMNY PYG MTA,Travel,-3.00
 06/14/2026,RESTAURANT DANIEL,Dining,-290.00
-06/18/2026,APPLE STORE FIFTH AVE,Shopping,-349.00
+06/18/2026,APPLE STORE,Shopping,-349.00
 06/21/2026,AMC LINCOLN SQUARE,Entertainment,-54.00
 """
 
@@ -122,7 +120,10 @@ def load_demo_dataset():
         _MemoryCsvFile("debit_card.csv", debit_csv),
     ]
 
-    _, parsed_dfs = validate_uploaded_files(demo_files)
+    is_valid, parsed_dfs = validate_uploaded_files(demo_files)
+    if not is_valid:
+        raise ValueError(f"Demo validation failed: {parsed_dfs}")
+
     normalised = normalise_ledgers(parsed_dfs)
     categorised = categorise_transactions(normalised, home_city="New York", home_state="New York")
 
