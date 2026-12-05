@@ -90,7 +90,7 @@ def render_page3(reset_callback):
             marker_color="#0284C7",
             texttemplate="$%{y:,.0f}",
             textposition="outside",
-            textfont=dict(color="#0F172A", size=13),
+            textfont=dict(size=13),
             hovertemplate="<b>%{x}</b><br>Net Spend: $%{y:,.0f}<extra></extra>",
         )
         fig_bar.update_layout(
@@ -99,7 +99,7 @@ def render_page3(reset_callback):
             xaxis=dict(
                 showline=True,
                 linecolor="#94A3B8",
-                tickfont=dict(color="#0F172A", size=13),
+                tickfont=dict(size=13),
             ),
             yaxis=dict(
                 range=[0, max_y * 1.25],
@@ -143,7 +143,7 @@ def render_page3(reset_callback):
                     y=-0.05,
                     xanchor="center",
                     x=0.5,
-                    font=dict(color="#0F172A", size=11),
+                    font=dict(size=11),
                 ),
                 height=320,
                 margin=dict(l=10, r=10, t=10, b=40),
@@ -224,7 +224,7 @@ def render_page3(reset_callback):
                         matching_subs = sub_df[sub_df["Category"] == cat]
                         for _, srow in matching_subs.iterrows():
                             sc1, sc2, sc3, sc4 = st.columns([4, 1.5, 1.5, 1.5])
-                            sc1.write(f"↳ **{srow['SubCategory']}**")
+                            sc1.write(f"**{srow['SubCategory']}**")
                             sc2.write(f"${srow['Total']:,.2f}")
                             sc3.write(f"${srow['MonthlyAvg']:,.2f}")
                             sc4.write(f"{srow['Pct']:.1f}%")

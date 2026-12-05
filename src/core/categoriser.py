@@ -22,7 +22,7 @@ metro_transit_by_state = {
     "massachusetts": ["mbta", "charliecard"],
 }
 
-# Maps bank-supplied Category strings directly when available in the CSV
+# Maps specific bank-supplied Category strings directly when available in the CSV
 bank_category_map = {
     "travel": ("Travel & Trips", "Travel & Trips"),
     "airfare": ("Travel & Trips", "Travel & Trips"),
@@ -31,20 +31,26 @@ bank_category_map = {
     "dining": ("Restaurants & Dining", "Restaurants & Dining"),
     "restaurant": ("Restaurants & Dining", "Restaurants & Dining"),
     "food & drink": ("Restaurants & Dining", "Restaurants & Dining"),
-    "groceries": ("Groceries", "Groceries"),
+    "grocer": ("Groceries", "Groceries"),
     "supermarket": ("Groceries", "Groceries"),
+    "subscription": ("Subscriptions & Installments", "Subscriptions & Memberships"),
+    "membership": ("Subscriptions & Installments", "Subscriptions & Memberships"),
     "gas": ("Transportation", "Car, Gas & Insurance"),
     "automotive": ("Transportation", "Car, Gas & Insurance"),
     "entertainment": ("Shopping, Entertainment & Health", "Entertainment"),
     "health": ("Shopping, Entertainment & Health", "Health & Medical"),
     "medical": ("Shopping, Entertainment & Health", "Health & Medical"),
     "pharmacy": ("Shopping, Entertainment & Health", "Health & Medical"),
-    "merchandise": ("Shopping, Entertainment & Health", "Shopping"),
-    "shopping": ("Shopping, Entertainment & Health", "Shopping"),
     "utilities": ("Housing & Utilities", "Utilities"),
     "phone": ("Housing & Utilities", "Utilities"),
     "internet": ("Housing & Utilities", "Utilities"),
     "fee": ("Fees & Misc", "Fees & Misc"),
+}
+
+# Broad bank labels checked after keyword & fuzzy rules so stores like Trader Joe's/Target aren't overridden
+broad_bank_categories = {
+    "merchandise": ("Shopping, Entertainment & Health", "Shopping"),
+    "shopping": ("Shopping, Entertainment & Health", "Shopping"),
 }
 
 category_keywords = {
@@ -56,8 +62,8 @@ category_keywords = {
         "electric", "water bill", "gas utility", "spectrum"
     ],
     ("Groceries", "Groceries"): [
-        "trader joe", "whole foods", "weee inc", "shoprite", "h mart", "target",
-        "katagiri", "ittadi", "harney & sons", "astor wines", "cho wine",
+        "trader joe", "whole foods", "weee inc", "shoprite", "h mart", "h-mart", "hmart",
+        "target", "katagiri", "ittadi", "harney & sons", "astor wines", "cho wine",
         "kroger", "wegmans", "aldi", "costco", "key food", "fairway", "gristedes"
     ],
     ("Restaurants & Dining", "Restaurants & Dining"): [
@@ -120,6 +126,7 @@ fixed_subcategories = {
     "installments & interest",
 }
 
+
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     """Identifies merchants appearing across multiple months with consistent charges."""
     temp = df.copy()
@@ -127,6 +134,7 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     temp["CleanMerch"] = temp["Description"].str.lower().str.replace(r"\d+", "", regex=True).str.strip()
     counts = temp.groupby("CleanMerch")["Month"].nunique()
     return set(counts[counts >= 2].index)
+
 
 def _match_category(desc_lower: str, bank_cat_lower: str):
     # 1. Check specific overrides first (e.g., Rideshare vs. Public Transit vs. Subscriptions)
@@ -142,7 +150,7 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
         if any(kw in desc_lower for kw in category_keywords[pair]):
             return pair
 
-    # 2. Use bank-supplied Category column directly when present and meaningful
+    # 2. Use specific bank-supplied Category column directly when present and meaningful
     if bank_cat_lower and bank_cat_lower not in {"other", "miscellaneous", "misc", "other services"}:
         for bank_kw, mapped_pair in bank_category_map.items():
             if bank_kw in bank_cat_lower:
@@ -165,6 +173,12 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
     if best_pair:
         return best_pair
 
+    # 5. Broad bank category fallback ("Merchandise" / "Shopping") if no merchant matched
+    if bank_cat_lower:
+        for bank_kw, mapped_pair in broad_bank_categories.items():
+            if bank_kw in bank_cat_lower:
+                return mapped_pair
+
     return "Fees & Misc", "Fees & Misc"
 
 def categorise_transactions(
@@ -183,7 +197,7 @@ def categorise_transactions(
     is_fixed_flags = []
 
     for _, row in result.iterrows():
-        desc_lower = row["Description"].lower()
+        desc_lower = str(row["Description"]).lower()
         bank_cat_lower = str(row.get("BankCategory", "")).strip().lower()
         clean_merch = re.sub(r"\d+", "", desc_lower).strip()
         is_recurring = clean_merch in recurring_merchants
