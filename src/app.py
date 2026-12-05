@@ -16,7 +16,21 @@ st.markdown(
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         header {visibility: hidden;}
-        .block-container {padding-top: 2rem; padding-bottom: 2rem; max-width: 1100px;}
+        .block-container {
+            padding-top: 1.5rem;
+            padding-bottom: 2rem;
+            padding-left: 3rem;
+            padding-right: 3rem;
+            max-width: 1450px;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.85rem;
+            font-weight: 600;
+        }
+        [data-testid="stMetricLabel"] {
+            font-size: 0.95rem;
+            font-weight: 500;
+        }
     </style>
     """,
     unsafe_allow_html=True,

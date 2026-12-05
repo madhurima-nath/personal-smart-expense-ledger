@@ -18,9 +18,9 @@ class _MemoryCsvFile:
 
 
 def load_demo_dataset():
-    """Simulates 3 raw CSV exports with different schemas and sign rules, returning the unified ledger and schema previews."""
+    """Simulates 3 raw CSV exports with clearly different schemas and sign rules."""
 
-    # File 1: Schema A -> Date, Description, Amount (Positive = Spend, Negative = Payment)
+    # File 1: Schema A -> Date, Description, Amount (ISO dates, Positive = Spend)
     cc1_csv = """Date,Description,Amount
 2026-01-02,APARTMENT RENT PAYMENT,2100.00
 2026-01-04,VERIZON WIRELESS,85.00
@@ -61,41 +61,41 @@ def load_demo_dataset():
 2026-06-18,NETFLIX.COM,15.99
 """
 
-    # File 2: Schema B -> Transaction Date, Merchant, Amount (Negative = Spend, Positive = Refund/Credit/Payment)
-    cc2_csv = """Transaction Date,Merchant,Amount
-01/08/2026,OMNY PYG MTA,-3.00
-01/09/2026,OMNY PYG MTA,-3.00
-01/19/2026,SHELL OIL,-44.80
-01/21/2026,UNIQLO SOHO,-92.00
-01/25/2026,UBER TRIP,-29.50
-02/05/2026,ONLINE PAYMENT THANK YOU,172.30
-02/11/2026,OMNY PYG MTA,-3.00
-02/12/2026,OMNY PYG MTA,-3.00
-02/14/2026,BISTRO LE RELAIS,-148.00
-02/17/2026,SHELL OIL,-39.20
-02/20/2026,CARNEGIE HALL TICKETS,-125.00
-02/24/2026,CVS PHARMACY,-36.40
-03/12/2026,DENTAL CLINIC CHECKUP,-65.00
-03/26/2026,DELTA AIR LINES,-435.00
-03/27/2026,CLIPPER TRANSIT,-2.50
-03/28/2026,MARRIOTT UNION SQUARE,-690.00
-03/29/2026,CLIPPER TRANSIT,-4.05
-03/29/2026,SFMOMA MUSEUM,-30.00
-04/08/2026,OMNY PYG MTA,-3.00
-04/12/2026,SEPHORA,-118.00
-04/26/2026,SEPHORA,48.00
-04/22/2026,UBER EATS,-38.50
-04/28/2026,CARD ANNUAL FEE,-95.00
-05/03/2026,UNITED AIRLINES,-380.00
-05/09/2026,UNITED AIRLINES,380.00
-05/11/2026,OMNY PYG MTA,-3.00
-05/19/2026,CITYMD URGENT CARE,-50.00
-05/23/2026,LYFT RIDE,-32.80
-06/10/2026,OMNY PYG MTA,-3.00
-06/21/2026,AMC LINCOLN SQUARE,-22.50
+    # File 2: Schema B -> Transaction Date, Merchant, Bank Category, Amount (Slash dates, Negative = Spend)
+    cc2_csv = """Transaction Date,Merchant,Bank Category,Amount
+01/08/2026,OMNY PYG MTA,Travel,-3.00
+01/09/2026,OMNY PYG MTA,Travel,-3.00
+01/19/2026,SHELL OIL,Gas,-44.80
+01/21/2026,UNIQLO SOHO,Shopping,-92.00
+01/25/2026,UBER TRIP,Travel,-29.50
+02/05/2026,ONLINE PAYMENT THANK YOU,Payment,172.30
+02/11/2026,OMNY PYG MTA,Travel,-3.00
+02/12/2026,OMNY PYG MTA,Travel,-3.00
+02/14/2026,BISTRO LE RELAIS,Dining,-148.00
+02/17/2026,SHELL OIL,Gas,-39.20
+02/20/2026,CARNEGIE HALL TICKETS,Entertainment,-125.00
+02/24/2026,CVS PHARMACY,Health,-36.40
+03/12/2026,DENTAL CLINIC CHECKUP,Health,-65.00
+03/26/2026,DELTA AIR LINES,Travel,-435.00
+03/27/2026,CLIPPER TRANSIT,Travel,-2.50
+03/28/2026,MARRIOTT UNION SQUARE,Travel,-690.00
+03/29/2026,CLIPPER TRANSIT,Travel,-4.05
+03/29/2026,SFMOMA MUSEUM,Entertainment,-30.00
+04/08/2026,OMNY PYG MTA,Travel,-3.00
+04/12/2026,SEPHORA,Shopping,-118.00
+04/26/2026,SEPHORA,Shopping,48.00
+04/22/2026,UBER EATS,Dining,-38.50
+04/28/2026,CARD ANNUAL FEE,Fees,-95.00
+05/03/2026,UNITED AIRLINES,Travel,-380.00
+05/09/2026,UNITED AIRLINES,Travel,380.00
+05/11/2026,OMNY PYG MTA,Travel,-3.00
+05/19/2026,CITYMD URGENT CARE,Health,-50.00
+05/23/2026,LYFT RIDE,Travel,-32.80
+06/10/2026,OMNY PYG MTA,Travel,-3.00
+06/21/2026,AMC LINCOLN SQUARE,Entertainment,-22.50
 """
 
-    # File 3: Schema C -> Post Date, Payee, Debit, Credit (Split Columns)
+    # File 3: Schema C -> Post Date, Payee, Debit, Credit (Separate Debit and Credit Columns)
     debit_csv = """Post Date,Payee,Debit,Credit
 2026-01-10,AUTO LOAN INSTALLMENT,340.00,
 2026-01-12,SWEETGREEN,19.25,
@@ -119,9 +119,9 @@ def load_demo_dataset():
     categorised = categorise_transactions(normalised, home_city="New York", home_state="New York")
 
     demo_previews = {
-        "Credit Card 1 (Positive Expenses)": pd.read_csv(io.StringIO(cc1_csv)).head(4),
-        "Credit Card 2 (Negative Expenses & Credits)": pd.read_csv(io.StringIO(cc2_csv)).head(4),
-        "Debit Card (Split Debit / Credit Columns)": pd.read_csv(io.StringIO(debit_csv)).head(4),
+        "Card 1: Date | Description | Amount (+)": pd.read_csv(io.StringIO(cc1_csv)).head(4),
+        "Card 2: Transaction Date | Merchant | Bank Category | Amount (-)": pd.read_csv(io.StringIO(cc2_csv)).head(4),
+        "Debit Card: Post Date | Payee | Debit | Credit": pd.read_csv(io.StringIO(debit_csv)).head(4),
     }
 
     return categorised, "New York", "New York", demo_previews

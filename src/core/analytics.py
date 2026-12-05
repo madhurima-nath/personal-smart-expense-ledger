@@ -27,9 +27,12 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
     routine_total = total_net_spend - travel_total
     monthly_routine_avg = routine_total / num_months
 
-    cat_totals = df.groupby("Category")["Amount"].sum().sort_values(ascending=False)
+    # Top 3 Non-Housing Categories (so Rent does not mask actionable spending categories)
+    non_housing_df = df[df["Category"] != "Housing & Utilities"]
+    cat_totals = non_housing_df.groupby("Category")["Amount"].sum().sort_values(ascending=False)
     top_3_categories = [(cat, val) for cat, val in cat_totals.head(3).items()]
 
+    # Monthly Net Spend DataFrame
     monthly_df = (
         df.groupby("YearMonth")["Amount"]
         .sum()
@@ -38,12 +41,14 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
     )
     monthly_df["MonthLabel"] = monthly_df["YearMonth"].dt.strftime("%b %Y")
 
+    # Fixed vs. Variable Split
     fixed_total = df[df["IsFixed"]]["Amount"].sum()
     variable_total = total_net_spend - fixed_total
     denom = total_net_spend if total_net_spend > 0 else 1.0
     fixed_pct = (fixed_total / denom) * 100
     variable_pct = (variable_total / denom) * 100
 
+    # 8-Row Category Summary Table
     summary_rows = []
     for cat in top_level_order:
         val = df[df["Category"] == cat]["Amount"].sum()
@@ -57,11 +62,13 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
         )
     category_summary_df = pd.DataFrame(summary_rows)
 
+    # Sub-Category Summary Table
     sub_grouped = df.groupby(["Category", "SubCategory"])["Amount"].sum().reset_index()
     sub_grouped["MonthlyAvg"] = sub_grouped["Amount"] / num_months
     sub_grouped["Pct"] = (sub_grouped["Amount"] / denom) * 100
     sub_grouped = sub_grouped.rename(columns={"Amount": "Total"})
 
+    # Doughnut Chart Data (Top 5 Categories + Other)
     sorted_cats = category_summary_df[category_summary_df["Total"] > 0].sort_values("Total", ascending=False)
     if len(sorted_cats) > 5:
         top5 = sorted_cats.head(5)[["Category", "Total"]].rename(columns={"Total": "Amount"})
