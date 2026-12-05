@@ -22,8 +22,9 @@ metro_transit_by_state = {
     "massachusetts": ["mbta", "charliecard"],
 }
 
-# Maps bank-supplied Category strings (when present in CSV) as a strong fallback
+# Maps bank-supplied Category strings directly when available in the CSV
 bank_category_map = {
+    "travel": ("Travel & Trips", "Travel & Trips"),
     "airfare": ("Travel & Trips", "Travel & Trips"),
     "lodging": ("Travel & Trips", "Travel & Trips"),
     "hotel": ("Travel & Trips", "Travel & Trips"),
@@ -63,7 +64,7 @@ category_keywords = {
         "restaurant", "cafe", "coffee", "starbucks", "dunkin", "bakery",
         "uber eats", "doordash", "seamless", "grubhub", "chipotle",
         "sweetgreen", "bistro", "diner", "pizza", "sushi", "ramen", "thai",
-        "kitchen", "grill", "tavern", "bar ", "pub ", "bagel", "deli"
+        "kitchen", "grill", "tavern", "bar ", "pub ", "bagel", "deli", "tst*"
     ],
     ("Transportation", "Public Transit"): [
         "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
@@ -128,12 +129,31 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     return set(counts[counts >= 2].index)
 
 def _match_category(desc_lower: str, bank_cat_lower: str):
-    # 1. Direct keyword match on description
+    # 1. Check specific overrides first (e.g., Rideshare vs. Public Transit vs. Subscriptions)
+    specific_overrides = [
+        ("Transportation", "Public Transit"),
+        ("Transportation", "Rideshare"),
+        ("Subscriptions & Installments", "Subscriptions & Memberships"),
+        ("Subscriptions & Installments", "Installments & Interest"),
+        ("Housing & Utilities", "Housing"),
+        ("Housing & Utilities", "Utilities"),
+    ]
+    for pair in specific_overrides:
+        if any(kw in desc_lower for kw in category_keywords[pair]):
+            return pair
+
+    # 2. Use bank-supplied Category column directly when present and meaningful
+    if bank_cat_lower and bank_cat_lower not in {"other", "miscellaneous", "misc", "other services"}:
+        for bank_kw, mapped_pair in bank_category_map.items():
+            if bank_kw in bank_cat_lower:
+                return mapped_pair
+
+    # 3. Direct keyword match on description
     for (cat, subcat), keywords in category_keywords.items():
         if any(kw in desc_lower for kw in keywords):
             return cat, subcat
 
-    # 2. Fuzzy fallback on description
+    # 4. Fuzzy fallback on description
     best_score = 0
     best_pair = None
     for (cat, subcat), keywords in category_keywords.items():
@@ -145,12 +165,6 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
     if best_pair:
         return best_pair
 
-    # 3. Bank-supplied Category column fallback (when present in CSV)
-    if bank_cat_lower:
-        for bank_kw, mapped_pair in bank_category_map.items():
-            if bank_kw in bank_cat_lower:
-                return mapped_pair
-
     return "Fees & Misc", "Fees & Misc"
 
 def categorise_transactions(
@@ -158,7 +172,7 @@ def categorise_transactions(
     home_city: str,
     home_state: str,
 ) -> pd.DataFrame:
-    """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank-Standard Categories."""
+    """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank Category -> Keywords."""
     result = df.copy()
     home_state_lower = home_state.strip().lower()
     home_transit_tokens = set(metro_transit_by_state.get(home_state_lower, []))
@@ -175,7 +189,6 @@ def categorise_transactions(
         is_recurring = clean_merch in recurring_merchants
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
-        is_bank_travel = bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}
 
         is_foreign_transit = False
         for state_code, tokens in metro_transit_by_state.items():
@@ -188,6 +201,14 @@ def categorise_transactions(
             if is_foreign_transit:
                 break
 
+        # Distinguish local transit/rideshare from genuine out-of-town travel
+        is_local_transit = any(
+            tok in desc_lower
+            for tok in category_keywords[("Transportation", "Public Transit")]
+            + category_keywords[("Transportation", "Rideshare")]
+        )
+        is_bank_travel = (bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}) and not is_local_transit
+
         if (is_travel_merchant or is_bank_travel or is_foreign_transit) and not is_recurring:
             cat, subcat = "Travel & Trips", "Travel & Trips"
         else:
@@ -197,8 +218,7 @@ def categorise_transactions(
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
-
-    result["Category"] = categories
-    result["SubCategory"] = subcategories
-    result["IsFixed"] = is_fixed_flags
-    return result
+        result["Category"] = categories
+        result["SubCategory"] = subcategories
+        result["IsFixed"] = is_fixed_flags
+        return result

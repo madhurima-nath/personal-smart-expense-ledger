@@ -59,8 +59,16 @@ us_states = [
     "Wyoming",
 ]
 
+def _format_city():
+    raw_city = st.session_state.get("city_input", "")
+    st.session_state["home_city"] = raw_city.strip().title()
+    st.session_state["city_input"] = st.session_state["home_city"]
+
 def render_page2(reset_callback):
     render_header()
+
+    if "city_input" not in st.session_state:
+        st.session_state["city_input"] = st.session_state.get("home_city", "")
 
     st.markdown("<span style='color: #DC2626; font-weight: bold;'>* Required</span>", unsafe_allow_html=True)
 
@@ -69,10 +77,11 @@ def render_page2(reset_callback):
     col_city, col_state = st.columns(2)
     with col_city:
         st.markdown("City <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
-        city = st.text_input(
+        st.text_input(
             "City",
-            value=st.session_state["home_city"],
+            key="city_input",
             placeholder="e.g. New York",
+            on_change=_format_city,
             label_visibility="collapsed",
         )
     with col_state:
@@ -85,7 +94,7 @@ def render_page2(reset_callback):
             label_visibility="collapsed",
         )
 
-    st.session_state["home_city"] = city.strip().title()
+    st.session_state["home_city"] = st.session_state.get("city_input", "").strip().title()
     st.session_state["home_state"] = state
 
     normalised_df = normalise_ledgers(st.session_state["raw_dfs"])
