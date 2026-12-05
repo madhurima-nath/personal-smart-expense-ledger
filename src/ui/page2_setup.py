@@ -85,7 +85,7 @@ def render_page2(reset_callback):
             label_visibility="collapsed",
         )
 
-    st.session_state["home_city"] = city.strip()
+    st.session_state["home_city"] = city.strip().title()
     st.session_state["home_state"] = state
 
     normalised_df = normalise_ledgers(st.session_state["raw_dfs"])

@@ -17,20 +17,20 @@ checking_header_keywords = {
 }
 
 checking_text_pattern = re.compile(
-    r"\b(direct deposit|payroll|salary|irs treas|tax refund|external transfer|"
+    r"\b(?:direct deposit|payroll|salary|irs treas|tax refund|external transfer|"
     r"internal transfer|wire transfer|online banking transfer|from savings|"
     r"to checking|atm withdrawal|atm deposit|check #|mobile check deposit|"
     r"cashier check|zelle|venmo cashout|cash app cashout)\b",
     re.IGNORECASE,
 )
 
-# Strictly target actual SSNs, emails, and standalone 15-16 digit card numbers
 pan_pattern = re.compile(r"(?:^|[\s,])(?:4\d{15}|5[1-5]\d{14}|3[47]\d{13}|6(?:011|5\d{2})\d{12})(?:$|[\s,])")
 ssn_pattern = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 email_pattern = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
 
 date_priority = ["transaction date", "trans date", "date", "post date", "posted date"]
 description_aliases = {"description", "merchant", "merchant name", "payee", "original description", "memo"}
+category_aliases = {"category", "bank category", "transaction category", "type"}
 amount_aliases = {"amount", "transaction amount"}
 debit_aliases = {"debit", "withdrawals", "charge"}
 credit_aliases = {"credit", "deposits", "payment"}
@@ -78,15 +78,15 @@ def validate_uploaded_files(uploaded_files):
             if any(pii in col_l for pii in pii_header_keywords):
                 return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
 
-        # If a "Card No." column is present, ensure values are only 4-digit last-four identifiers
         card_no_col = next((cols_lower[c] for c in cols_lower if c in {"card no", "card no."}), None)
         if card_no_col:
             card_vals = df[card_no_col].dropna().astype(str).str.strip()
-            if card_vals.str.len().max() > 4:
+            if not card_vals.empty and card_vals.str.len().max() > 4:
                 return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
 
         date_col = next((cols_lower[d] for d in date_priority if d in cols_lower), None)
         desc_col = next((cols_lower[c] for c in cols_lower if c in description_aliases), None)
+        cat_col = next((cols_lower[c] for c in cols_lower if c in category_aliases), None)
         amt_col = next((cols_lower[c] for c in cols_lower if c in amount_aliases), None)
         debit_col = next((cols_lower[c] for c in cols_lower if c in debit_aliases), None)
         credit_col = next((cols_lower[c] for c in cols_lower if c in credit_aliases), None)
@@ -116,6 +116,7 @@ def validate_uploaded_files(uploaded_files):
         clean_df = pd.DataFrame()
         clean_df["Date"] = parsed_dates
         clean_df["Description"] = df[desc_col].astype(str).str.strip()
+        clean_df["BankCategory"] = df[cat_col].fillna("").astype(str).str.strip() if cat_col else ""
         clean_df["SourceFile"] = f.name
 
         if amt_col:

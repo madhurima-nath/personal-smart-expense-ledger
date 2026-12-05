@@ -32,8 +32,9 @@ st.markdown(
             font-size: 0.95rem;
             font-weight: 500;
         }
-        [data-testid="stFileUploaderDropzoneInstructions"] div small {
-            display: none;
+        [data-testid="stFileUploaderDropzoneInstructions"] span,
+        [data-testid="stFileUploaderDropzoneInstructions"] small {
+            display: none !important;
         }
         [data-testid="stFileUploaderDropzoneInstructions"] div::after {
             content: "Limit 10MB per file • CSV";

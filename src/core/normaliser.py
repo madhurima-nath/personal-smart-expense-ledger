@@ -32,7 +32,9 @@ def normalise_ledgers(raw_dfs: list) -> pd.DataFrame:
 
         temp = temp[~temp["Description"].str.contains(payment_exclusion_pattern, na=False)]
         temp = temp[temp["Amount"].abs() > 0.001]
-        normalised_list.append(temp[["Date", "Description", "Amount", "SourceFile"]])
+        if "BankCategory" not in temp.columns:
+            temp["BankCategory"] = ""
+        normalised_list.append(temp[["Date", "Description", "BankCategory", "Amount", "SourceFile"]])
 
     combined = pd.concat(normalised_list, ignore_index=True)
 

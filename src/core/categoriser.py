@@ -4,8 +4,12 @@ from rapidfuzz import fuzz
 
 travel_merchants = [
     "delta air", "united air", "american air", "jetblue", "southwest",
-    "chase travel", "booking.com", "expedia", "airbnb", "marriott", "hilton",
-    "hyatt", "gateway arch", "lax flyaway"
+    "alaska air", "spirit air", "frontier air", "british airways", "lufthansa",
+    "air france", "emirates", "qatar air", "singapore air", "air canada",
+    "chase travel", "amex travel", "capital one travel", "booking.com",
+    "expedia", "hotels.com", "airbnb", "vrbo", "marriott", "hilton",
+    "hyatt", "ihg", "westin", "sheraton", "four seasons", "ritz-carlton",
+    "gateway arch", "lax flyaway", "amtrak", "enterprise rent", "hertz", "avis", "national car"
 ]
 
 metro_transit_by_state = {
@@ -16,6 +20,30 @@ metro_transit_by_state = {
     "indiana": ["northern indiana commuter", "south shore line"],
     "district of columbia": ["smartrip", "wmata"],
     "massachusetts": ["mbta", "charliecard"],
+}
+
+# Maps bank-supplied Category strings (when present in CSV) as a strong fallback
+bank_category_map = {
+    "airfare": ("Travel & Trips", "Travel & Trips"),
+    "lodging": ("Travel & Trips", "Travel & Trips"),
+    "hotel": ("Travel & Trips", "Travel & Trips"),
+    "dining": ("Restaurants & Dining", "Restaurants & Dining"),
+    "restaurant": ("Restaurants & Dining", "Restaurants & Dining"),
+    "food & drink": ("Restaurants & Dining", "Restaurants & Dining"),
+    "groceries": ("Groceries", "Groceries"),
+    "supermarket": ("Groceries", "Groceries"),
+    "gas": ("Transportation", "Car, Gas & Insurance"),
+    "automotive": ("Transportation", "Car, Gas & Insurance"),
+    "entertainment": ("Shopping, Entertainment & Health", "Entertainment"),
+    "health": ("Shopping, Entertainment & Health", "Health & Medical"),
+    "medical": ("Shopping, Entertainment & Health", "Health & Medical"),
+    "pharmacy": ("Shopping, Entertainment & Health", "Health & Medical"),
+    "merchandise": ("Shopping, Entertainment & Health", "Shopping"),
+    "shopping": ("Shopping, Entertainment & Health", "Shopping"),
+    "utilities": ("Housing & Utilities", "Utilities"),
+    "phone": ("Housing & Utilities", "Utilities"),
+    "internet": ("Housing & Utilities", "Utilities"),
+    "fee": ("Fees & Misc", "Fees & Misc"),
 }
 
 category_keywords = {
@@ -29,29 +57,31 @@ category_keywords = {
     ("Groceries", "Groceries"): [
         "trader joe", "whole foods", "weee inc", "shoprite", "h mart", "target",
         "katagiri", "ittadi", "harney & sons", "astor wines", "cho wine",
-        "kroger", "wegmans", "aldi"
+        "kroger", "wegmans", "aldi", "costco", "key food", "fairway", "gristedes"
     ],
     ("Restaurants & Dining", "Restaurants & Dining"): [
-        "restaurant", "cafe", "coffee", "starbucks", "bakery", "uber eats",
-        "doordash", "seamless", "grubhub", "chipotle", "sweetgreen", "bistro",
-        "diner", "pizza"
+        "restaurant", "cafe", "coffee", "starbucks", "dunkin", "bakery",
+        "uber eats", "doordash", "seamless", "grubhub", "chipotle",
+        "sweetgreen", "bistro", "diner", "pizza", "sushi", "ramen", "thai",
+        "kitchen", "grill", "tavern", "bar ", "pub ", "bagel", "deli"
     ],
     ("Transportation", "Public Transit"): [
         "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
         "cta", "wmata", "mbta", "subway"
     ],
     ("Transportation", "Rideshare"): [
-        "uber trip", "uber *trip", "lyft"
+        "uber trip", "uber *trip", "lyft", "curb ", "yellow cab", "taxi"
     ],
     ("Transportation", "Car, Gas & Insurance"): [
-        "shell", "exxon", "chevron", "bp ", "sunoco", "geico", "progressive",
-        "state farm", "parking", "ezpass"
+        "shell", "exxon", "chevron", "bp ", "sunoco", "mobil", "geico",
+        "progressive", "state farm", "parking", "ezpass", "e-zpass"
     ],
     ("Subscriptions & Installments", "Subscriptions & Memberships"): [
-        "netflix", "spotify", "hulu", "https://apple.com", "apple services",
-        "viki", "bite toothpaste", "dollar shave", "naked nutrition", "dropps",
-        "equinox", "planet fitness", "crunch", "gym", "martial arts",
-        "uber one", "dashpass"
+        "netflix", "spotify", "hulu", "disney+", "hbo", "max.com",
+        "https://apple.com", "apple services", "viki", "bite toothpaste",
+        "dollar shave", "naked nutrition", "dropps", "equinox",
+        "planet fitness", "crunch", "gym", "martial arts", "uber one",
+        "dashpass", "nytimes", "new york times", "wsj", "substack", "patreon"
     ],
     ("Subscriptions & Installments", "Installments & Interest"): [
         "affirm", "klarna", "afterpay", "installment", "interest charge"
@@ -61,16 +91,20 @@ category_keywords = {
         "altman luggage", "saks", "printemps", "patagonia", "cuyana",
         "sephora", "ulta", "muji", "uniqlo", "diptyque", "fueguia", "nicolai",
         "goods for the study", "amazon", "amzn", "apple store", "chillemi",
-        "angelo's shoe", "new spring cleaners"
+        "angelo's shoe", "new spring cleaners", "zara", "h&m", "nordstrom",
+        "bloomingdale", "macy's", "nike", "lululemon", "ikea", "home depot"
     ],
     ("Shopping, Entertainment & Health", "Entertainment"): [
         "telecharge", "carnegie hall", "lincoln center", "city center",
         "symphony space", "world music", "broadway", "amc ", "regal",
-        "museum", "moma", "metropolitan museum", "marathon", "nyrr"
+        "angelika", "ifc center", "film forum", "museum", "moma",
+        "metropolitan museum", "guggenheim", "whitney", "marathon", "nyrr",
+        "ticketmaster", "stubhub", "eventbrite"
     ],
     ("Shopping, Entertainment & Health", "Health & Medical"): [
-        "cvs", "walgreens", "duane reade", "pharmacy", "dental", "medical",
-        "hospital", "clinic", "urgent care", "optometry"
+        "cvs", "walgreens", "duane reade", "pharmacy", "dental", "dentist",
+        "medical", "hospital", "clinic", "urgent care", "citymd", "optometry",
+        "vision", "doctor", "dermatology", "one medical", "quest diag"
     ],
     ("Fees & Misc", "Fees & Misc"): [
         "annual fee", "foreign transaction fee", "late fee", "fedex", "usps",
@@ -93,20 +127,31 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     counts = temp.groupby("CleanMerch")["Month"].nunique()
     return set(counts[counts >= 2].index)
 
-def _match_category(desc_lower: str):
+def _match_category(desc_lower: str, bank_cat_lower: str):
+    # 1. Direct keyword match on description
     for (cat, subcat), keywords in category_keywords.items():
         if any(kw in desc_lower for kw in keywords):
             return cat, subcat
 
+    # 2. Fuzzy fallback on description
     best_score = 0
-    best_pair = ("Fees & Misc", "Fees & Misc")
+    best_pair = None
     for (cat, subcat), keywords in category_keywords.items():
         for kw in keywords:
             score = fuzz.partial_ratio(kw, desc_lower)
             if score > best_score and score >= 88:
                 best_score = score
                 best_pair = (cat, subcat)
-    return best_pair
+    if best_pair:
+        return best_pair
+
+    # 3. Bank-supplied Category column fallback (when present in CSV)
+    if bank_cat_lower:
+        for bank_kw, mapped_pair in bank_category_map.items():
+            if bank_kw in bank_cat_lower:
+                return mapped_pair
+
+    return "Fees & Misc", "Fees & Misc"
 
 def categorise_transactions(
     df: pd.DataFrame,
@@ -125,12 +170,13 @@ def categorise_transactions(
 
     for _, row in result.iterrows():
         desc_lower = row["Description"].lower()
+        bank_cat_lower = str(row.get("BankCategory", "")).strip().lower()
         clean_merch = re.sub(r"\d+", "", desc_lower).strip()
         is_recurring = clean_merch in recurring_merchants
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
+        is_bank_travel = bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}
 
-        # Only treat transit as out-of-town if it belongs exclusively to another state
         is_foreign_transit = False
         for state_code, tokens in metro_transit_by_state.items():
             if state_code == home_state_lower:
@@ -142,10 +188,10 @@ def categorise_transactions(
             if is_foreign_transit:
                 break
 
-        if (is_travel_merchant or is_foreign_transit) and not is_recurring:
+        if (is_travel_merchant or is_bank_travel or is_foreign_transit) and not is_recurring:
             cat, subcat = "Travel & Trips", "Travel & Trips"
         else:
-            cat, subcat = _match_category(desc_lower)
+            cat, subcat = _match_category(desc_lower, bank_cat_lower)
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Trips")
         categories.append(cat)

@@ -113,7 +113,7 @@ def render_page3(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar, width="stretch", config={"displayModeBar": False})
+        st.plotly_chart(fig_bar, width="stretch")
 
     st.write("")
 
@@ -121,7 +121,7 @@ def render_page3(reset_callback):
     col_pie, col_split = st.columns([1, 1], gap="large")
 
     with col_pie:
-        with st.container(border=True, height=380):
+        with st.container(border=True, height=410):
             st.subheader("Spend Share by Category")
             fig_donut = px.pie(
                 metrics["donut_df"],
@@ -131,7 +131,6 @@ def render_page3(reset_callback):
                 color_discrete_sequence=["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"],
             )
             fig_donut.update_traces(
-                domain=dict(x=[0.0, 0.50]),
                 textposition="inside",
                 textinfo="percent",
                 hovertemplate="<b>%{label}</b><br>Total: $%{value:,.0f} (%{percent})<extra></extra>",
@@ -139,20 +138,20 @@ def render_page3(reset_callback):
             fig_donut.update_layout(
                 showlegend=True,
                 legend=dict(
-                    orientation="v",
-                    yanchor="middle",
-                    y=0.5,
-                    xanchor="left",
-                    x=0.55,
-                    font=dict(color="#0F172A", size=12),
+                    orientation="h",
+                    yanchor="top",
+                    y=-0.05,
+                    xanchor="center",
+                    x=0.5,
+                    font=dict(color="#0F172A", size=11),
                 ),
-                height=290,
-                margin=dict(l=10, r=10, t=10, b=10),
+                height=320,
+                margin=dict(l=10, r=10, t=10, b=40),
             )
-            st.plotly_chart(fig_donut, width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(fig_donut, width="stretch")
 
     with col_split:
-        with st.container(border=True, height=380):
+        with st.container(border=True, height=410):
             st.subheader("Fixed vs. Variable Spend")
             fixed_amt = metrics["fixed_total"]
             var_amt = metrics["variable_total"]
@@ -196,7 +195,7 @@ def render_page3(reset_callback):
 
     st.write("")
 
-    # 4. Full-Width Category Summary Table
+    # 4. Full-Width Category Summary Table (Every Category Expandable to Inspect Transactions)
     with st.container(border=True):
         st.subheader("Category Summary")
         summary_df = metrics["category_summary_df"]
@@ -218,15 +217,23 @@ def render_page3(reset_callback):
             c3.write(f"${row['MonthlyAvg']:,.2f}")
             c4.write(f"{row['Pct']:.1f}%")
 
-            if cat in expandable_groups:
-                with st.expander(f"View {cat} sub-categories"):
-                    matching_subs = sub_df[sub_df["Category"] == cat]
-                    for _, srow in matching_subs.iterrows():
-                        sc1, sc2, sc3, sc4 = st.columns([4, 1.5, 1.5, 1.5])
-                        sc1.write(f"↳ {srow['SubCategory']}")
-                        sc2.write(f"${srow['Total']:,.2f}")
-                        sc3.write(f"${srow['MonthlyAvg']:,.2f}")
-                        sc4.write(f"{srow['Pct']:.1f}%")
+            cat_txns = df[df["Category"] == cat].sort_values("Date", ascending=False)
+            if not cat_txns.empty:
+                with st.expander(f"View {cat} breakdown ({len(cat_txns)} transactions)"):
+                    if cat in expandable_groups:
+                        matching_subs = sub_df[sub_df["Category"] == cat]
+                        for _, srow in matching_subs.iterrows():
+                            sc1, sc2, sc3, sc4 = st.columns([4, 1.5, 1.5, 1.5])
+                            sc1.write(f"↳ **{srow['SubCategory']}**")
+                            sc2.write(f"${srow['Total']:,.2f}")
+                            sc3.write(f"${srow['MonthlyAvg']:,.2f}")
+                            sc4.write(f"{srow['Pct']:.1f}%")
+                        st.write("")
+
+                    display_txns = cat_txns[["Date", "Description", "SubCategory", "Amount"]].copy()
+                    display_txns["Date"] = display_txns["Date"].dt.strftime("%d %b %Y")
+                    display_txns["Amount"] = display_txns["Amount"].map(lambda x: f"${x:,.2f}")
+                    st.dataframe(display_txns, hide_index=True, width="stretch")
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
