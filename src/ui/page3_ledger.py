@@ -24,6 +24,14 @@ def render_page3(reset_callback):
 
     render_header(f"{metrics['period_label']} · {metrics['num_months']} Months")
 
+    if st.session_state.get("is_demo") and st.session_state.get("demo_previews"):
+        with st.expander("Demo Input Sources (3 Card Files with Different Schemas)"):
+            cols = st.columns(3)
+            for idx, (label, preview_df) in enumerate(st.session_state["demo_previews"].items()):
+                with cols[idx]:
+                    st.caption(label)
+                    st.dataframe(preview_df, hide_index=True, use_container_width=True)
+
     # 1. Top KPI Strip (2 Rows of 3 Cards)
     r1_c1, r1_c2, r1_c3 = st.columns(3)
     r1_c1.metric("Total Net Spend", f"${metrics['total_net_spend']:,.2f}")
