@@ -1,0 +1,124 @@
+import io
+import pandas as pd
+from core.categoriser import categorise_transactions
+from core.normaliser import normalise_ledgers
+from core.validator import validate_uploaded_files
+
+class _MemoryCsvFile:
+    """Lightweight wrapper simulating an uploaded CSV file with distinct schema and sign formatting."""
+    def __init__(self, name: str, csv_text: str):
+        self.name = name
+        self._bytes = csv_text.encode("utf-8")
+        self.size = len(self._bytes)
+
+    def getvalue(self) -> bytes:
+        return self._bytes
+
+def load_demo_dataset():
+    """Simulates 3 raw CSV exports with different schemas and sign rules, returning the unified ledger and schema previews."""
+
+    # File 1: Schema A -> Date, Description, Amount (Positive = Spend, Negative = Payment)
+    cc1_csv = """Date,Description,Amount
+2026-01-02,APARTMENT RENT PAYMENT,2100.00
+2026-01-04,VERIZON WIRELESS,85.00
+2026-01-05,CON EDISON ELECTRIC,94.20
+2026-01-07,TRADER JOE'S #104,124.50
+2026-01-15,CRUNCH FITNESS,45.00
+2026-01-18,NETFLIX.COM,15.99
+2026-01-25,AUTOPAY PAYMENT THANK YOU,-2464.69
+2026-02-02,APARTMENT RENT PAYMENT,2100.00
+2026-02-04,VERIZON WIRELESS,85.00
+2026-02-05,CON EDISON ELECTRIC,89.60
+2026-02-08,TARGET,138.40
+2026-02-15,CRUNCH FITNESS,45.00
+2026-02-18,NETFLIX.COM,15.99
+2026-03-02,APARTMENT RENT PAYMENT,2100.00
+2026-03-04,VERIZON WIRELESS,85.00
+2026-03-05,CON EDISON ELECTRIC,83.10
+2026-03-09,TRADER JOE'S #104,112.80
+2026-03-15,CRUNCH FITNESS,45.00
+2026-03-18,NETFLIX.COM,15.99
+2026-04-02,APARTMENT RENT PAYMENT,2100.00
+2026-04-04,VERIZON WIRELESS,85.00
+2026-04-05,CON EDISON ELECTRIC,78.90
+2026-04-10,WHOLE FOODS MARKET,146.20
+2026-04-15,CRUNCH FITNESS,45.00
+2026-04-18,NETFLIX.COM,15.99
+2026-05-02,APARTMENT RENT PAYMENT,2100.00
+2026-05-04,VERIZON WIRELESS,85.00
+2026-05-05,CON EDISON ELECTRIC,82.40
+2026-05-08,TRADER JOE'S #104,129.30
+2026-05-15,CRUNCH FITNESS,45.00
+2026-05-18,NETFLIX.COM,15.99
+2026-06-02,APARTMENT RENT PAYMENT,2100.00
+2026-06-04,VERIZON WIRELESS,85.00
+2026-06-05,CON EDISON ELECTRIC,96.80
+2026-06-07,ASTOR WINES & SPIRITS,68.00
+2026-06-15,CRUNCH FITNESS,45.00
+2026-06-18,NETFLIX.COM,15.99
+"""
+
+    # File 2: Schema B -> Transaction Date, Merchant, Amount (Negative = Spend, Positive = Refund/Credit/Payment)
+    cc2_csv = """Transaction Date,Merchant,Amount
+01/08/2026,OMNY PYG MTA,-3.00
+01/09/2026,OMNY PYG MTA,-3.00
+01/19/2026,SHELL OIL,-44.80
+01/21/2026,UNIQLO SOHO,-92.00
+01/25/2026,UBER TRIP,-29.50
+02/05/2026,ONLINE PAYMENT THANK YOU,172.30
+02/11/2026,OMNY PYG MTA,-3.00
+02/12/2026,OMNY PYG MTA,-3.00
+02/14/2026,BISTRO LE RELAIS,-148.00
+02/17/2026,SHELL OIL,-39.20
+02/20/2026,CARNEGIE HALL TICKETS,-125.00
+02/24/2026,CVS PHARMACY,-36.40
+03/12/2026,DENTAL CLINIC CHECKUP,-65.00
+03/26/2026,DELTA AIR LINES,-435.00
+03/27/2026,CLIPPER TRANSIT,-2.50
+03/28/2026,MARRIOTT UNION SQUARE,-690.00
+03/29/2026,CLIPPER TRANSIT,-4.05
+03/29/2026,SFMOMA MUSEUM,-30.00
+04/08/2026,OMNY PYG MTA,-3.00
+04/12/2026,SEPHORA,-118.00
+04/26/2026,SEPHORA,48.00
+04/22/2026,UBER EATS,-38.50
+04/28/2026,CARD ANNUAL FEE,-95.00
+05/03/2026,UNITED AIRLINES,-380.00
+05/09/2026,UNITED AIRLINES,380.00
+05/11/2026,OMNY PYG MTA,-3.00
+05/19/2026,CITYMD URGENT CARE,-50.00
+05/23/2026,LYFT RIDE,-32.80
+06/10/2026,OMNY PYG MTA,-3.00
+06/21/2026,AMC LINCOLN SQUARE,-22.50
+"""
+
+    # File 3: Schema C -> Post Date, Payee, Debit, Credit (Split Columns)
+    debit_csv = """Post Date,Payee,Debit,Credit
+2026-01-10,AUTO LOAN INSTALLMENT,340.00,
+2026-01-12,SWEETGREEN,19.25,
+2026-01-14,GEICO AUTO INSURANCE,135.00,
+2026-02-10,AUTO LOAN INSTALLMENT,340.00,
+2026-02-14,GEICO AUTO INSURANCE,135.00,
+2026-03-10,STARBUCKS,6.85,
+2026-04-16,LOCAL BAKERY CAFE,14.50,
+2026-05-27,USPS POSTAGE,14.50,
+2026-06-25,CHIPOTLE,17.60,
+"""
+
+    demo_files = [
+        _MemoryCsvFile("credit_card_1.csv", cc1_csv),
+        _MemoryCsvFile("credit_card_2.csv", cc2_csv),
+        _MemoryCsvFile("debit_card.csv", debit_csv),
+    ]
+
+    _, parsed_dfs = validate_uploaded_files(demo_files)
+    normalised = normalise_ledgers(parsed_dfs)
+    categorised = categorise_transactions(normalised, home_city="New York", home_state="New York")
+
+    demo_previews = {
+        "Credit Card 1 (Positive Expenses)": pd.read_csv(io.StringIO(cc1_csv)).head(4),
+        "Credit Card 2 (Negative Expenses & Credits)": pd.read_csv(io.StringIO(cc2_csv)).head(4),
+        "Debit Card (Split Debit / Credit Columns)": pd.read_csv(io.StringIO(debit_csv)).head(4),
+    }
+
+    return categorised, "New York", "New York", demo_previews
