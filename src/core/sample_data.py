@@ -4,7 +4,6 @@ from core.categoriser import categorise_transactions
 from core.normaliser import normalise_ledgers
 from core.validator import validate_uploaded_files
 
-
 class _MemoryCsvFile:
     """Lightweight wrapper simulating an uploaded CSV file with distinct schema and sign formatting."""
 
@@ -16,11 +15,9 @@ class _MemoryCsvFile:
     def getvalue(self) -> bytes:
         return self._bytes
 
-
 def load_demo_dataset():
     """Simulates 3 raw CSV exports with clearly different schemas and sign rules."""
 
-    # File 1: Schema A -> Date, Description, Amount (ISO dates, Positive = Spend)
     cc1_csv = """Date,Description,Amount
 2026-01-02,APARTMENT RENT PAYMENT,2100.00
 2026-01-04,VERIZON WIRELESS,85.00
@@ -61,7 +58,6 @@ def load_demo_dataset():
 2026-06-18,NETFLIX.COM,15.99
 """
 
-    # File 2: Schema B -> Transaction Date, Merchant, Bank Category, Amount (Slash dates, Negative = Spend)
     cc2_csv = """Transaction Date,Merchant,Bank Category,Amount
 01/08/2026,OMNY PYG MTA,Travel,-3.00
 01/09/2026,OMNY PYG MTA,Travel,-3.00
@@ -95,7 +91,6 @@ def load_demo_dataset():
 06/21/2026,AMC LINCOLN SQUARE,Entertainment,-22.50
 """
 
-    # File 3: Schema C -> Post Date, Payee, Debit, Credit (Separate Debit and Credit Columns)
     debit_csv = """Post Date,Payee,Debit,Credit
 2026-01-10,AUTO LOAN INSTALLMENT,340.00,
 2026-01-12,SWEETGREEN,19.25,
@@ -119,9 +114,9 @@ def load_demo_dataset():
     categorised = categorise_transactions(normalised, home_city="New York", home_state="New York")
 
     demo_previews = {
-        "Card 1: Date | Description | Amount (+)": pd.read_csv(io.StringIO(cc1_csv)).head(4),
-        "Card 2: Transaction Date | Merchant | Bank Category | Amount (-)": pd.read_csv(io.StringIO(cc2_csv)).head(4),
-        "Debit Card: Post Date | Payee | Debit | Credit": pd.read_csv(io.StringIO(debit_csv)).head(4),
+        "Card 1 · Positive Spend": pd.read_csv(io.StringIO(cc1_csv)).head(4),
+        "Card 2 · Negative Spend": pd.read_csv(io.StringIO(cc2_csv)).head(4),
+        "Debit Card · Split Columns": pd.read_csv(io.StringIO(debit_csv)).head(4),
     }
 
     return categorised, "New York", "New York", demo_previews

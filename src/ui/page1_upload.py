@@ -15,7 +15,7 @@ def render_page1():
         return
 
     st.info(
-        "**Privacy note:** The app collects no personal data. Everything stays in the browser and clears on refresh or close."
+        "**Privacy note:** No personal data is collected. Everything stays in the browser and clears on refresh or close."
     )
 
     st.write("")
