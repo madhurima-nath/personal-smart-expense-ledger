@@ -9,13 +9,13 @@ travel_merchants = [
 ]
 
 metro_transit_by_state = {
-    "ny": ["omny", "mta", "nyct", "path", "metro-north", "lirr"],
-    "nj": ["omny", "mta", "path", "nj transit"],
-    "ca": ["clipper", "bart", "muni", "la metro", "flyaway"],
-    "il": ["cta", "ventra", "metra"],
-    "in": ["northern indiana commuter", "south shore line"],
-    "dc": ["smartrip", "wmata"],
-    "ma": ["mbta", "charliecard"],
+    "new york": ["omny", "mta", "nyct", "path", "metro-north", "lirr"],
+    "new jersey": ["omny", "mta", "path", "nj transit"],
+    "california": ["clipper", "bart", "muni", "la metro", "flyaway"],
+    "illinois": ["cta", "ventra", "metra"],
+    "indiana": ["northern indiana commuter", "south shore line"],
+    "district of columbia": ["smartrip", "wmata"],
+    "massachusetts": ["mbta", "charliecard"],
 }
 
 category_keywords = {
@@ -60,7 +60,7 @@ category_keywords = {
         "tiffany", "loewe", "mytheresa", "polene", "strathberry",
         "altman luggage", "saks", "printemps", "patagonia", "cuyana",
         "sephora", "ulta", "muji", "uniqlo", "diptyque", "fueguia", "nicolai",
-        "goods for the study", "amazon", "apple store", "chillemi",
+        "goods for the study", "amazon", "amzn", "apple store", "chillemi",
         "angelo's shoe", "new spring cleaners"
     ],
     ("Shopping, Entertainment & Health", "Entertainment"): [
@@ -85,7 +85,6 @@ fixed_subcategories = {
     "installments & interest",
 }
 
-
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     """Identifies merchants appearing across multiple months with consistent charges."""
     temp = df.copy()
@@ -93,7 +92,6 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     temp["CleanMerch"] = temp["Description"].str.lower().str.replace(r"\d+", "", regex=True).str.strip()
     counts = temp.groupby("CleanMerch")["Month"].nunique()
     return set(counts[counts >= 2].index)
-
 
 def _match_category(desc_lower: str):
     for (cat, subcat), keywords in category_keywords.items():
@@ -109,7 +107,6 @@ def _match_category(desc_lower: str):
                 best_score = score
                 best_pair = (cat, subcat)
     return best_pair
-
 
 def categorise_transactions(
     df: pd.DataFrame,

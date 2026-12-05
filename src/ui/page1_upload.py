@@ -4,18 +4,17 @@ from core.sample_data import load_demo_dataset
 from core.validator import validate_uploaded_files
 from ui.components import render_floating_error, render_footer, render_header
 
-
 def render_page1():
     render_header(
         "Combine and analyse transactions across multiple credit and debit cards in one unified ledger."
     )
 
+    # Show floating modal if an upload failed, while keeping Page 1 visible underneath
     if st.session_state.get("error_message"):
         render_floating_error()
-        return
 
     st.info(
-        "**Privacy note:** No personal data is collected. Everything stays in the browser and clears on refresh or close."
+        "**Privacy note:** The app collects no personal data. Everything stays in the browser and clears on refresh or close."
     )
 
     st.write("")
@@ -42,13 +41,15 @@ def render_page1():
             st.write(
                 "Credit or debit card transactions only (one or multiple .csv files, up to 12 months)."
             )
+            uploader_key = f"csv_uploader_{st.session_state.get('uploader_key', 0)}"
             uploaded_files = st.file_uploader(
                 "Upload CSV files",
                 type=None,
                 accept_multiple_files=True,
+                key=uploader_key,
                 label_visibility="collapsed",
             )
-            if uploaded_files:
+            if uploaded_files and not st.session_state.get("error_message"):
                 is_valid, result = validate_uploaded_files(uploaded_files)
                 if not is_valid:
                     st.session_state["error_message"] = result

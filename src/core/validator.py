@@ -5,9 +5,10 @@ import pandas as pd
 standard_rejection_suffix = "Please upload a standard card transactions CSV."
 
 pii_header_keywords = {
-    "card number", "card no", "account number", "acct number", "acct no",
+    "card number", "account number", "acct number", "acct no",
     "ssn", "social security", "full name", "customer name", "cardholder",
-    "address", "street", "zip", "postal", "email", "phone", "routing"
+    "street address", "home address", "billing address", "zip", "postal",
+    "email", "phone", "routing"
 }
 
 checking_header_keywords = {
@@ -23,16 +24,12 @@ checking_text_pattern = re.compile(
     re.IGNORECASE,
 )
 
-card_number_pattern = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+# Strictly target actual SSNs, emails, and standalone 15-16 digit card numbers
+pan_pattern = re.compile(r"(?:^|[\s,])(?:4\d{15}|5[1-5]\d{14}|3[47]\d{13}|6(?:011|5\d{2})\d{12})(?:$|[\s,])")
 ssn_pattern = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 email_pattern = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
-phone_pattern = re.compile(r"(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}")
-address_pattern = re.compile(
-    r"(?:^|\n|,)\s*\d{1,5}\s+[a-z0-9\s]{2,25}\s+(?:street|avenue|boulevard|road|drive|lane|apt|suite)\b",
-    re.IGNORECASE,
-)
 
-date_aliases = {"date", "transaction date", "trans date", "post date", "posted date"}
+date_priority = ["transaction date", "trans date", "date", "post date", "posted date"]
 description_aliases = {"description", "merchant", "merchant name", "payee", "original description", "memo"}
 amount_aliases = {"amount", "transaction amount"}
 debit_aliases = {"debit", "withdrawals", "charge"}
@@ -81,7 +78,14 @@ def validate_uploaded_files(uploaded_files):
             if any(pii in col_l for pii in pii_header_keywords):
                 return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
 
-        date_col = next((cols_lower[c] for c in cols_lower if c in date_aliases), None)
+        # If a "Card No." column is present, ensure values are only 4-digit last-four identifiers
+        card_no_col = next((cols_lower[c] for c in cols_lower if c in {"card no", "card no."}), None)
+        if card_no_col:
+            card_vals = df[card_no_col].dropna().astype(str).str.strip()
+            if card_vals.str.len().max() > 4:
+                return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
+
+        date_col = next((cols_lower[d] for d in date_priority if d in cols_lower), None)
         desc_col = next((cols_lower[c] for c in cols_lower if c in description_aliases), None)
         amt_col = next((cols_lower[c] for c in cols_lower if c in amount_aliases), None)
         debit_col = next((cols_lower[c] for c in cols_lower if c in debit_aliases), None)
@@ -93,11 +97,9 @@ def validate_uploaded_files(uploaded_files):
         cell_values = df.astype(str).fillna("").values.flatten().tolist()
         sample_str = "\n".join(cell_values)
         if (
-            card_number_pattern.search(sample_str)
+            pan_pattern.search(sample_str)
             or ssn_pattern.search(sample_str)
             or email_pattern.search(sample_str)
-            or phone_pattern.search(sample_str)
-            or address_pattern.search(sample_str)
         ):
             return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
 
