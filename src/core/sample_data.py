@@ -128,9 +128,9 @@ def load_demo_dataset():
     categorised = categorise_transactions(normalised, home_city="New York", home_state="New York")
 
     demo_previews = {
-        "Card 1 · Positive Spend": pd.read_csv(io.StringIO(cc1_csv)).head(4),
-        "Card 2 · Negative Spend": pd.read_csv(io.StringIO(cc2_csv)).head(4),
-        "Debit Card · Split Columns": pd.read_csv(io.StringIO(debit_csv)).head(4),
+        "Credit Card 1": pd.read_csv(io.StringIO(cc1_csv)).head(4),
+        "Credit Card 2": pd.read_csv(io.StringIO(cc2_csv)).head(4),
+        "Debit Card": pd.read_csv(io.StringIO(debit_csv)).head(4),
     }
 
     return categorised, "New York", "New York", demo_previews
