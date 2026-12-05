@@ -17,5 +17,5 @@ env/
 .DS_Store
 Thumbs.db
 
-# Local transaction CSVs (prevents accidental upload of personal files)
+# Local transaction CSVs (prevents accidental commit of personal files)
 *.csv
