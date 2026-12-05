@@ -27,11 +27,12 @@ def render_page1():
             st.write("View a pre-loaded multi-card expense ledger immediately.")
             st.write("")
             if st.button("Demo Expense Ledger", use_container_width=True):
-                demo_df, demo_city, demo_state = load_demo_dataset()
+                demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
                 st.session_state["is_demo"] = True
                 st.session_state["ledger_df"] = demo_df
                 st.session_state["home_city"] = demo_city
                 st.session_state["home_state"] = demo_state
+                st.session_state["demo_previews"] = demo_previews
                 st.session_state["page"] = 3
                 st.rerun()
 
