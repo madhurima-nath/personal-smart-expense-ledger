@@ -36,7 +36,7 @@ def render_page3(reset_callback):
     st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} Months")
 
     if st.session_state.get("is_demo") and st.session_state.get("demo_previews"):
-        with st.expander("Demo Input Sources (3 Card Files with Different Schemas)"):
+        with st.expander("Demo Input Files"):
             cols = st.columns(3, gap="medium")
             for idx, (label, preview_df) in enumerate(st.session_state["demo_previews"].items()):
                 with cols[idx]:
@@ -132,6 +132,7 @@ def render_page3(reset_callback):
                 color_discrete_sequence=["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"],
             )
             fig_donut.update_traces(
+                domain=dict(x=[0.0, 0.50]),
                 textposition="inside",
                 textinfo="percent",
                 hovertemplate="<b>%{label}</b><br>Total: $%{value:,.0f} (%{percent})<extra></extra>",
@@ -143,7 +144,7 @@ def render_page3(reset_callback):
                     yanchor="middle",
                     y=0.5,
                     xanchor="left",
-                    x=0.65,
+                    x=0.55,
                     font=dict(color="#0F172A", size=12),
                 ),
                 height=290,
