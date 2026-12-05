@@ -81,21 +81,43 @@ def render_page3(reset_callback):
     with col_pace:
         with st.container(border=True):
             st.subheader("Monthly Net Spend")
+            monthly_df = metrics["monthly_df"]
+            max_y = monthly_df["Amount"].max() if not monthly_df.empty else 1000
+
             fig_bar = px.bar(
-                metrics["monthly_df"],
+                monthly_df,
                 x="MonthLabel",
                 y="Amount",
-                text_auto="$.2s",
-                labels={"MonthLabel": "", "Amount": "Net Spend ($)"},
+                labels={"MonthLabel": "", "Amount": ""},
             )
-            fig_bar.update_traces(marker_color="#0284C7", textposition="outside")
+            fig_bar.update_traces(
+                marker_color="#0284C7",
+                texttemplate="$%{y:,.0f}",
+                textposition="outside",
+                textfont=dict(color="#0F172A", size=12),
+                hovertemplate="<b>%{x}</b><br>Net Spend: $%{y:,.0f}<extra></extra>",
+            )
             fig_bar.update_layout(
-                height=320,
-                margin=dict(l=10, r=10, t=25, b=10),
-                yaxis=dict(showgrid=True, gridcolor="#E2E8F0"),
+                height=310,
+                margin=dict(l=10, r=10, t=20, b=10),
+                xaxis=dict(
+                    showline=True,
+                    linecolor="#94A3B8",
+                    tickfont=dict(color="#0F172A", size=13),
+                ),
+                yaxis=dict(
+                    range=[0, max_y * 1.25],
+                    tickprefix="$",
+                    tickformat=",",
+                    showline=True,
+                    linecolor="#94A3B8",
+                    tickfont=dict(color="#0F172A", size=12),
+                    showgrid=False,
+                ),
                 plot_bgcolor="rgba(0,0,0,0)",
+                paper_bgcolor="rgba(0,0,0,0)",
             )
-            st.plotly_chart(fig_bar, use_container_width=True)
+            st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
 
     with col_split:
         with st.container(border=True):
@@ -105,10 +127,10 @@ def render_page3(reset_callback):
             fixed_pct = metrics["fixed_pct"]
             var_pct = metrics["variable_pct"]
 
-            st.write("")
+            st.markdown("<div style='height: 24px;'></div>", unsafe_allow_html=True)
             st.markdown(
                 f"""
-                <div style="width: 100%; background-color: #E2E8F0; border-radius: 10px; overflow: hidden; display: flex; height: 28px; margin-bottom: 22px;">
+                <div style="width: 100%; background-color: #E2E8F0; border-radius: 8px; overflow: hidden; display: flex; height: 26px; margin-bottom: 32px;">
                     <div style="width: {fixed_pct:.1f}%; background-color: #1E3A8A; height: 100%;"></div>
                     <div style="width: {var_pct:.1f}%; background-color: #38BDF8; height: 100%;"></div>
                 </div>
@@ -119,84 +141,94 @@ def render_page3(reset_callback):
             s1, s2 = st.columns(2, gap="medium")
             with s1:
                 st.markdown(
-                    "<span style='display:inline-block;width:12px;height:12px;background-color:#1E3A8A;border-radius:3px;margin-right:6px;'></span>"
+                    "<span style='display:inline-block;width:11px;height:11px;background-color:#1E3A8A;border-radius:2px;margin-right:6px;'></span>"
                     "<strong>Fixed / Recurring</strong>",
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f"<div style='font-size: 1.75rem; font-weight: 600; margin: 4px 0;'>${fixed_amt:,.0f}</div>",
+                    f"<div style='font-size: 1.85rem; font-weight: 600; margin: 6px 0;'>${fixed_amt:,.0f}</div>",
                     unsafe_allow_html=True,
                 )
                 st.write(f"{fixed_pct:.0f}% of total spend")
             with s2:
                 st.markdown(
-                    "<span style='display:inline-block;width:12px;height:12px;background-color:#38BDF8;border-radius:3px;margin-right:6px;'></span>"
+                    "<span style='display:inline-block;width:11px;height:11px;background-color:#38BDF8;border-radius:2px;margin-right:6px;'></span>"
                     "<strong>Variable / Everyday</strong>",
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f"<div style='font-size: 1.75rem; font-weight: 600; margin: 4px 0;'>${var_amt:,.0f}</div>",
+                    f"<div style='font-size: 1.85rem; font-weight: 600; margin: 6px 0;'>${var_amt:,.0f}</div>",
                     unsafe_allow_html=True,
                 )
                 st.write(f"{var_pct:.0f}% of total spend")
 
-            st.write("")
-            st.write("")
+            st.markdown("<div style='height: 98px;'></div>", unsafe_allow_html=True)
 
     st.write("")
 
-    # 3. Category Breakdown
-    col_pie, col_table = st.columns([2, 3], gap="large")
+    # 3. Full-Width Category Breakdown Table
+    with st.container(border=True):
+        st.subheader("Category Summary")
+        summary_df = metrics["category_summary_df"]
+        sub_df = metrics["subcategory_summary_df"]
 
-    with col_pie:
-        with st.container(border=True):
-            st.subheader("Spend Share by Category")
-            fig_donut = px.pie(
-                metrics["donut_df"],
-                names="Category",
-                values="Amount",
-                hole=0.55,
-                color_discrete_sequence=["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"],
-            )
-            fig_donut.update_traces(textposition="inside", textinfo="percent")
-            fig_donut.update_layout(
-                showlegend=True,
-                legend=dict(orientation="h", yanchor="top", y=-0.05, xanchor="center", x=0.5),
-                height=390,
-                margin=dict(l=10, r=10, t=10, b=40),
-            )
-            st.plotly_chart(fig_donut, use_container_width=True)
+        h1, h2, h3, h4 = st.columns([4, 1.5, 1.5, 1.5])
+        h1.markdown("**Category**")
+        h2.markdown("**Total Spend**")
+        h3.markdown("**Monthly Average**")
+        h4.markdown("**Share of Spend**")
+        st.markdown("<hr style='margin: 6px 0 12px 0; border-color: #CBD5E1;'>", unsafe_allow_html=True)
 
-    with col_table:
-        with st.container(border=True):
-            st.subheader("Category Summary")
-            summary_df = metrics["category_summary_df"]
-            sub_df = metrics["subcategory_summary_df"]
+        for _, row in summary_df.iterrows():
+            cat = row["Category"]
+            icon = category_icons.get(cat, "")
+            c1, c2, c3, c4 = st.columns([4, 1.5, 1.5, 1.5])
+            c1.write(f"{icon}  {cat}")
+            c2.write(f"${row['Total']:,.2f}")
+            c3.write(f"${row['MonthlyAvg']:,.2f}")
+            c4.write(f"{row['Pct']:.1f}%")
 
-            h1, h2, h3, h4 = st.columns([3.2, 1.4, 1.4, 1])
-            h1.markdown("**Category**")
-            h2.markdown("**Total**")
-            h3.markdown("**Monthly Avg**")
-            h4.markdown("**%**")
+            if cat in expandable_groups:
+                with st.expander(f"View {cat} sub-categories"):
+                    matching_subs = sub_df[sub_df["Category"] == cat]
+                    for _, srow in matching_subs.iterrows():
+                        sc1, sc2, sc3, sc4 = st.columns([4, 1.5, 1.5, 1.5])
+                        sc1.write(f"↳ {srow['SubCategory']}")
+                        sc2.write(f"${srow['Total']:,.2f}")
+                        sc3.write(f"${srow['MonthlyAvg']:,.2f}")
+                        sc4.write(f"{srow['Pct']:.1f}%")
 
-            for _, row in summary_df.iterrows():
-                cat = row["Category"]
-                icon = category_icons.get(cat, "")
-                c1, c2, c3, c4 = st.columns([3.2, 1.4, 1.4, 1])
-                c1.write(f"{icon} {cat}")
-                c2.write(f"${row['Total']:,.2f}")
-                c3.write(f"${row['MonthlyAvg']:,.2f}")
-                c4.write(f"{row['Pct']:.1f}%")
+    st.write("")
 
-                if cat in expandable_groups:
-                    with st.expander(f"View {cat} breakdown"):
-                        matching_subs = sub_df[sub_df["Category"] == cat]
-                        for _, srow in matching_subs.iterrows():
-                            sc1, sc2, sc3, sc4 = st.columns([3.2, 1.4, 1.4, 1])
-                            sc1.write(f"↳ {srow['SubCategory']}")
-                            sc2.write(f"${srow['Total']:,.2f}")
-                            sc3.write(f"${srow['MonthlyAvg']:,.2f}")
-                            sc4.write(f"{srow['Pct']:.1f}%")
+    # 4. Spend Share Chart
+    with st.container(border=True):
+        st.subheader("Spend Share by Category")
+        fig_donut = px.pie(
+            metrics["donut_df"],
+            names="Category",
+            values="Amount",
+            hole=0.55,
+            color_discrete_sequence=["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"],
+        )
+        fig_donut.update_traces(
+            textposition="inside",
+            textinfo="percent",
+            hovertemplate="<b>%{label}</b><br>Total: $%{value:,.0f} (%{percent})<extra></extra>",
+        )
+        fig_donut.update_layout(
+            showlegend=True,
+            legend=dict(
+                orientation="v",
+                yanchor="middle",
+                y=0.5,
+                xanchor="left",
+                x=0.72,
+                font=dict(color="#0F172A", size=13),
+            ),
+            height=320,
+            margin=dict(l=10, r=10, t=10, b=10),
+        )
+        st.plotly_chart(fig_donut, use_container_width=True, config={"displayModeBar": False})
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
