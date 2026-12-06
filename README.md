@@ -1,21 +1,23 @@
 # Personal Smart Expense Ledger
 
-Combine CSV exports from multiple credit and debit cards into a single, clean monthly spending dashboard—100% in your browser.
+**[Launch Live App](https://personal-smart-expense-ledger.streamlit.app/)**
 
-## Privacy First
+Combine CSV exports from multiple credit and debit cards into one clean monthly net spend dashboard.
 
-* **Runs Locally in Your Browser:** No servers, accounts, or databases—your files never leave your device.
-* **Zero Retention:** Uploaded files stay in temporary session memory and clear automatically when you close or refresh the page.
-* **Automatic PII Guard:** Files containing account numbers, SSNs, emails, phone numbers, addresses, or checking/savings records are automatically rejected.
+## Privacy & Security
+
+* **No Data Stored:** Uploaded CSV files live strictly in temporary session memory and clear automatically when you click **Clear**, **Start Over**, or refresh/close your browser tab.
+* **No Accounts or Databases:** No sign-up required, and your financial data is never written to disk or stored.
+* **Automatic PII Guard:** Files containing account numbers, SSNs, emails, phone numbers, street addresses, or checking/savings records are rejected automatically upon upload.
 
 ## How to Use
 
-1. **Upload Card CSVs:** Export up to 12 months of transactions (`.csv`, under 10 MB) from your card portals and upload one or multiple files—or click **Demo Expense Ledger** to try sample data.
-2. **Select Your Home Location:** Choose your **State** and **City** so out-of-town purchases are separated from local day-to-day spending.
-3. **Explore Your Dashboard:** Review your total net spend, core monthly average, top categories, fixed vs. variable split, and expandable category breakdowns color-coded by card.
+1. **Select Location & Upload CSVs:** Choose your home **State** and **City**, then upload one or more credit/debit card `.csv` files (up to 12 months, 10 MB max per file)—or click **Demo Expense Ledger** to explore sample data immediately.
+2. **Generate Your Ledger:** Review your detected date range and click **Generate Ledger**.
+3. **Explore Your Dashboard:** Inspect your total net spend, core monthly average, top 3 spending categories, monthly spend pace, fixed vs. variable split, and expandable category tables color-coded by card.
 
 ---
 
-For technical architecture and local development setup, see [ARCHITECTURE.md](./ARCHITECTURE.md).
+For technical architecture, local setup, and validation rules, see [technical_architecture.md](technical_architecture.md).
 
 &copy; Madhurima Nath. All rights reserved.
