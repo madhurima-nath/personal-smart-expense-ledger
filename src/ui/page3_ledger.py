@@ -39,13 +39,14 @@ def _format_txn_table(sub_df, source_color_map=None):
 
     if "SourceFile" in out.columns:
         out = out.rename(columns={"SourceFile": "Source"})
+        out["Source"] = out["Source"].fillna("").astype(str).str.strip()
         display_df = out[["Date", "Description", "Amount", "Source"]]
 
         if source_color_map is None:
-            source_color_map = _build_source_color_map(display_df["Source"].dropna().unique())
+            source_color_map = _build_source_color_map(display_df["Source"].unique())
 
         def _tint_row(row):
-            bg = source_color_map.get(row["Source"], "")
+            bg = source_color_map.get(str(row["Source"]).strip(), "")
             return [f"background-color: {bg}; color: #0F172A;" if bg else "" for _ in row]
 
         return display_df.style.apply(_tint_row, axis=1)
@@ -62,7 +63,7 @@ def render_page3(reset_callback):
 
     metrics = compute_dashboard_metrics(df)
     source_color_map = (
-        _build_source_color_map(df["SourceFile"].dropna().unique())
+        _build_source_color_map(df["SourceFile"].dropna().astype(str).str.strip().unique())
         if "SourceFile" in df.columns
         else {}
     )
@@ -273,7 +274,8 @@ def render_page3(reset_callback):
                             sc1, sc2 = st.columns([5, 2])
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
                             sc2.markdown(f"**${_clean_zero(sub_sum):,.2f}**")
-                            st.dataframe(_format_txn_table(sub_group, source_color_map), hide_index=True, width="stretch")
+                            st.dataframe(_format_txn_table(cat_txns, source_color_map), hide_index=True, width="stretch")
+
                     else:
                         st.dataframe(_format_txn_table(cat_txns, source_color_map), hide_index=True, width="stretch")
 
