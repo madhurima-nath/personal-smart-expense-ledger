@@ -59,7 +59,9 @@ def _get_geo_lookups():
         name = info.get("name", "").strip()
         if name:
             countries_map[name] = code
-            country_currency_map[name] = info.get("currencycode", "USD")
+            country_currency_map[name] = info.get("currencycode") or info.get("currency") or "USD"
+
+
 
     us_states_map = {v["name"]: k for k, v in raw_states.items()}
     us_cities_by_state = {code: [] for code in us_states_map.values()}
@@ -331,12 +333,7 @@ def render_page1(reset_callback):
                     st.session_state["raw_dfs"] = result
                     st.session_state["file_count"] = len(uploaded_files)
 
-                    csv_currencies = [
-                        df_part["DetectedCurrency"].iloc[0]
-                        for df_part in result
-                        if "DetectedCurrency" in df_part.columns and df_part["DetectedCurrency"].iloc[0]
-                    ]
-                    resolved_code = csv_currencies[0] if csv_currencies else country_currency_map.get(country, "USD")
+                    resolved_code = country_currency_map.get(country, "USD")
                     sym = _resolve_currency_symbol(resolved_code)
                     st.session_state["currency_symbol"] = sym
 
