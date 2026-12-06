@@ -61,7 +61,7 @@ def render_page3(reset_callback):
             st.metric("Core Monthly Avg", f"${metrics['monthly_routine_avg']:,.0f}")
     with r1_c3:
         with st.container(border=True):
-            st.metric("Travel & Trips", f"${metrics['travel_total']:,.0f}")
+            st.metric("Travel & Vacation", f"${metrics['travel_total']:,.0f}")
 
     st.write("")
     st.markdown("**Top 3 Spending Categories (Excluding Housing & Utilities)**")

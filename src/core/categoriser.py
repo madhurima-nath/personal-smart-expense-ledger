@@ -15,36 +15,11 @@ travel_merchants = [
     "airport"
 ]
 
-metro_transit_by_state = {
-    "new york": ["omny", "mta", "nyct", "path", "metro-north", "lirr"],
-    "new jersey": ["omny", "mta", "path", "nj transit"],
-    "california": ["clipper", "bart", "muni", "la metro", "flyaway"],
-    "illinois": ["cta", "ventra", "metra"],
-    "indiana": ["northern indiana commuter", "south shore line"],
-    "district of columbia": ["smartrip", "wmata"],
-    "massachusetts": ["mbta", "charliecard"],
-    "missouri": ["stl metro", "metrolink"],
-    "washington": ["orca", "sound transit", "king county metro", "seattle monorail"],
-}
 
 # Load offline city coordinates once at startup
 _gc = geonamescache.GeonamesCache(min_city_population=5000)
 _all_cities = _gc.get_cities()
 _us_states_by_name = {v["name"].lower(): k for k, v in _gc.get_us_states().items()}
-
-# Common words or brand names that collide with city names
-_ambiguous_city_words = {
-    "mobile", "phoenix", "aurora", "mesa", "reading", "union", "orange",
-    "corona", "paradise", "independence", "enterprise", "spring", "park",
-    "lake", "valley", "bay", "center", "central", "north", "south", "east", "west",
-    "normal", "bath", "nice", "deal", "sale", "gap", "york", "victoria", "regina",
-    "alexandria", "columbia", "richmond", "jackson", "madison", "lincoln", "franklin"
-}
-
-_brand_false_positives = (
-    "boston market", "california pizza", "new york times", "nytimes",
-    "philadelphia cream", "chicago pizza", "texas roadhouse", "outback steakhouse"
-)
 
 
 def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -94,10 +69,8 @@ def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: floa
     distant_names = set()
 
     for c in _all_cities.values():
-        if c["population"] < 15000:
-            continue
         name_l = c["name"].strip().lower()
-        if len(name_l) < 5 or name_l in _ambiguous_city_words or name_l == home_city_l:
+        if len(name_l) < 5 or name_l == home_city_l:
             continue
         dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
         if dist >= min_miles:
@@ -162,8 +135,9 @@ category_keywords = {
     ],
     ("Transportation", "Public Transit"): [
         "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
-        "cta", "wmata", "mbta", "subway"
+        "cta", "wmata", "mbta", "clipper", "subway", "transit", "metro", "rail", "commuter"
     ],
+
     ("Transportation", "Rideshare"): [
         "uber trip", "uber *trip", "lyft", "curb ", "yellow cab", "taxi"
     ],
@@ -277,8 +251,7 @@ def categorise_transactions(
 ) -> pd.DataFrame:
     """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank Category -> Keywords."""
     result = df.copy()
-    home_state_lower = home_state.strip().lower()
-    home_transit_tokens = set(metro_transit_by_state.get(home_state_lower, []))
+    result["Date"] = pd.to_datetime(result["Date"])
     recurring_merchants = _detect_recurring_merchants(result)
     distant_city_regex = _build_distant_city_pattern(home_city, home_state, min_miles=100.0)
 
@@ -288,27 +261,12 @@ def categorise_transactions(
 
     for _, row in result.iterrows():
         desc_lower = str(row["Description"]).lower()
-        bank_cat_lower = str(row.get("BankCategory", "")).strip().lower()
+        raw_bank_cat = row.get("BankCategory")
+        bank_cat_lower = str(raw_bank_cat).strip().lower() if pd.notna(raw_bank_cat) else ""
         clean_merch = re.sub(r"\d+", "", desc_lower).strip()
         is_recurring = clean_merch in recurring_merchants
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
-
-        is_foreign_transit = False
-        for state_code, tokens in metro_transit_by_state.items():
-            if state_code == home_state_lower:
-                continue
-            for tok in tokens:
-                if tok not in home_transit_tokens and tok in desc_lower:
-                    is_foreign_transit = True
-                    break
-            if is_foreign_transit:
-                break
-
-        is_distant_city = False
-        if distant_city_regex and not any(bp in desc_lower for bp in _brand_false_positives):
-            if distant_city_regex.search(desc_lower):
-                is_distant_city = True
 
         # Distinguish local transit/rideshare from genuine out-of-town travel
         is_local_transit = any(
@@ -318,10 +276,15 @@ def categorise_transactions(
         )
         is_bank_travel = (bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}) and not is_local_transit
 
-        if (is_travel_merchant or is_bank_travel or is_foreign_transit or is_distant_city) and not is_recurring:
+        if (is_travel_merchant or is_bank_travel) and not is_recurring:
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
             cat, subcat = _match_category(desc_lower, bank_cat_lower)
+            # Upgrade uncategorised items or non-recurring transit in a city 100+ miles away to Travel & Vacation
+            if cat in {"Fees & Misc", "Transportation"} and not is_recurring and distant_city_regex:
+                if distant_city_regex.search(desc_lower):
+                    cat, subcat = "Travel & Vacation", "Travel & Vacation"
+
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Vacation")
         categories.append(cat)

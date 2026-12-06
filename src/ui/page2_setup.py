@@ -101,8 +101,8 @@ def render_page2(reset_callback):
     min_dt = normalised_df["Date"].min().date()
     max_dt = normalised_df["Date"].max().date()
 
-    # 2. Quick Summary
-    st.subheader("2. Quick Summary")
+    # 2. Upload Details
+    st.subheader("2. Upload Details")
     num_months = max(1, round(((max_dt - min_dt).days + 1) / 30.44))
     with st.container(border=True):
         st.write(f"**Files uploaded:** {st.session_state['file_count']} files")
