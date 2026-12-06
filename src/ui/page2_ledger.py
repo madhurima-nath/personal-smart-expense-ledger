@@ -32,10 +32,10 @@ def _build_source_color_map(sources) -> dict:
     return color_map
 
 
-def _format_txn_table(sub_df, source_color_map=None):
+def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     out = sub_df.sort_values("Date", ascending=False).copy()
     out["Date"] = out["Date"].dt.strftime("%d %b %Y")
-    out["Amount"] = out["Amount"].map(lambda x: f"${_clean_zero(x):,.2f}")
+    out["Amount"] = out["Amount"].map(lambda x: f"{sym}{_clean_zero(x):,.2f}")
 
     if "SourceFile" in out.columns:
         out = out.rename(columns={"SourceFile": "Source"})
@@ -54,7 +54,7 @@ def _format_txn_table(sub_df, source_color_map=None):
     return out[["Date", "Description", "Amount"]]
 
 
-def render_page2(reset_callback):
+def render_page3(reset_callback):
     df = st.session_state.get("ledger_df")
     if df is None or df.empty:
         reset_callback()
@@ -62,6 +62,7 @@ def render_page2(reset_callback):
         return
 
     metrics = compute_dashboard_metrics(df)
+    sym = st.session_state.get("currency_symbol", "$")
     source_color_map = (
         _build_source_color_map(df["SourceFile"].dropna().astype(str).str.strip().unique())
         if "SourceFile" in df.columns
@@ -93,13 +94,13 @@ def render_page2(reset_callback):
     r1_c1, r1_c2, r1_c3 = st.columns(3, gap="large")
     with r1_c1:
         with st.container(border=True):
-            st.metric("Total Net Spend", f"${_clean_zero(metrics['total_net_spend']):,.0f}")
+            st.metric("Total Net Spend", f"{sym}{_clean_zero(metrics['total_net_spend']):,.0f}")
     with r1_c2:
         with st.container(border=True):
-            st.metric("Core Monthly Avg", f"${_clean_zero(metrics['monthly_routine_avg']):,.0f}")
+            st.metric("Core Monthly Avg", f"{sym}{_clean_zero(metrics['monthly_routine_avg']):,.0f}")
     with r1_c3:
         with st.container(border=True):
-            st.metric("Travel & Vacation", f"${_clean_zero(metrics['travel_total']):,.0f}")
+            st.metric("Travel & Vacation", f"{sym}{_clean_zero(metrics['travel_total']):,.0f}")
 
     st.write("")
     st.markdown("**Top 3 Spending Categories (Excluding Housing & Utilities)**")
@@ -113,9 +114,9 @@ def render_page2(reset_callback):
                 if idx < len(top3):
                     cat_name, cat_val = top3[idx]
                     icon = category_icons.get(cat_name, "")
-                    st.metric(f"#{idx + 1} · {icon} {cat_name}", f"${_clean_zero(cat_val):,.0f}")
+                    st.metric(f"#{idx + 1} · {icon} {cat_name}", f"{sym}{_clean_zero(cat_val):,.0f}")
                 else:
-                    st.metric(f"#{idx + 1} Category", "$0")
+                    st.metric(f"#{idx + 1} Category", f"{sym}0")
 
     st.write("")
 
@@ -133,10 +134,10 @@ def render_page2(reset_callback):
         )
         fig_bar.update_traces(
             marker_color="#0284C7",
-            texttemplate="$%{y:,.0f}",
+            texttemplate=f"{sym}%{{y:,.0f}}",
             textposition="outside",
             textfont=dict(size=13),
-            hovertemplate="<b>%{x}</b><br>Net Spend: $%{y:,.0f}<extra></extra>",
+            hovertemplate=f"<b>%{{x}}</b><br>Net Spend: {sym}%{{y:,.0f}}<extra></extra>",
         )
         fig_bar.update_layout(
             height=300,
@@ -148,7 +149,7 @@ def render_page2(reset_callback):
             ),
             yaxis=dict(
                 range=[0, max_y * 1.25],
-                tickprefix="$",
+                tickprefix=sym,
                 tickformat=",",
                 showline=True,
                 linecolor="#94A3B8",
@@ -161,6 +162,7 @@ def render_page2(reset_callback):
         st.plotly_chart(fig_bar)
 
     st.write("")
+
 
     # 3. Spend Composition Side-by-Side (Category Share Doughnut + Fixed vs. Variable Spend)
     col_pie, col_split = st.columns([1, 1], gap="large")
@@ -178,7 +180,7 @@ def render_page2(reset_callback):
             fig_donut.update_traces(
                 textposition="inside",
                 textinfo="percent",
-                hovertemplate="<b>%{label}</b><br>Total: $%{value:,.0f} (%{percent})<extra></extra>",
+                hovertemplate=f"<b>%{{label}}</b><br>Total: {sym}%{{value:,.0f}} (%{{percent}})<extra></extra>",
             )
             fig_donut.update_layout(
                 showlegend=True,
@@ -222,7 +224,7 @@ def render_page2(reset_callback):
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>${fixed_amt:,.0f}</div>",
+                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>{sym}{fixed_amt:,.0f}</div>",
                     unsafe_allow_html=True,
                 )
                 st.write(f"{fixed_pct:.0f}% of total spend")
@@ -233,7 +235,7 @@ def render_page2(reset_callback):
                     unsafe_allow_html=True,
                 )
                 st.markdown(
-                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>${var_amt:,.0f}</div>",
+                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>{sym}{var_amt:,.0f}</div>",
                     unsafe_allow_html=True,
                 )
                 st.write(f"{var_pct:.0f}% of total spend")
@@ -257,7 +259,7 @@ def render_page2(reset_callback):
 
             c1, c2 = st.columns([5, 2])
             c1.write(f"{icon}  {cat}")
-            c2.write(f"${total_val:,.2f}")
+            c2.write(f"{sym}{total_val:,.2f}")
 
             cat_txns = df[df["Category"] == cat].sort_values("Date", ascending=False)
             if not cat_txns.empty:
@@ -273,12 +275,10 @@ def render_page2(reset_callback):
                             sub_group = cat_txns[cat_txns["SubCategory"] == sub_name]
                             sc1, sc2 = st.columns([5, 2])
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
-                            sc2.markdown(f"**${_clean_zero(sub_sum):,.2f}**")
-                            st.dataframe(_format_txn_table(cat_txns, source_color_map), hide_index=True, width="stretch")
-
+                            sc2.markdown(f"**{sym}{_clean_zero(sub_sum):,.2f}**")
+                            st.dataframe(_format_txn_table(sub_group, source_color_map, sym=sym), hide_index=True, width="stretch")
                     else:
-                        st.dataframe(_format_txn_table(cat_txns, source_color_map), hide_index=True, width="stretch")
-
+                        st.dataframe(_format_txn_table(cat_txns, source_color_map, sym=sym), hide_index=True, width="stretch")
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])

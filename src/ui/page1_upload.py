@@ -300,6 +300,13 @@ def render_page1(reset_callback):
                     else:
                         home_city = selected_city
 
+            active_code = country_currency_map.get(country, "USD")
+            active_sym = _resolve_currency_symbol(active_code).strip()
+            st.caption(
+                f"Display currency: **{active_code} ({active_sym})** — amounts are formatted as-is from your CSV without exchange-rate conversion."
+            )
+
+
             st.session_state["home_city"] = home_city
 
             st.write("")
@@ -340,9 +347,10 @@ def render_page1(reset_callback):
                     valid_normalised_df = normalise_ledgers(result)
                     min_dt, max_dt, num_months = _summarize_upload_dates(valid_normalised_df)
                     st.caption(
-                        f"✅ **{len(uploaded_files)} file(s) ready** · Currency: **{resolved_code} ({sym.strip()})** · "
+                        f"✅ **{len(uploaded_files)} file(s) ready** · Shown in **{resolved_code} ({sym.strip()})** (no FX conversion) · "
                         f"{min_dt.strftime('%d %b %Y')} to {max_dt.strftime('%d %b %Y')} ({num_months} months)"
                     )
+
             else:
                 st.session_state["raw_dfs"] = []
                 st.session_state["file_count"] = 0
