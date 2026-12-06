@@ -1,7 +1,6 @@
 import streamlit as st
 
 from ui.page1_upload import render_page1
-from ui.page2_setup import render_page2
 from ui.page3_ledger import render_page3
 
 st.set_page_config(
@@ -47,6 +46,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
 def init_session():
     defaults = {
         "page": 1,
@@ -57,21 +57,24 @@ def init_session():
         "home_city": "",
         "home_state": "",
         "ledger_df": None,
+        "uploader_key": 0,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
+
 def reset_session():
+    next_uploader_key = st.session_state.get("uploader_key", 0) + 1
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     init_session()
+    st.session_state["uploader_key"] = next_uploader_key
+
 
 init_session()
 
 if st.session_state["page"] == 1:
-    render_page1()
-elif st.session_state["page"] == 2:
-    render_page2(reset_callback=reset_session)
-elif st.session_state["page"] == 3:
+    render_page1(reset_callback=reset_session)
+else:
     render_page3(reset_callback=reset_session)
