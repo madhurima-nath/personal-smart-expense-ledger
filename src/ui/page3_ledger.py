@@ -1,3 +1,4 @@
+import colorsys
 import plotly.express as px
 import streamlit as st
 
@@ -20,13 +21,35 @@ def _clean_zero(val: float, eps: float = 0.005) -> float:
     return 0.0 if abs(val) < eps else val
 
 
-def _format_txn_table(sub_df):
+def _build_source_color_map(sources) -> dict:
+    """Generates an unlimited number of distinct, soft pastel hex colors using golden-angle hue spacing."""
+    unique_sources = sorted({str(s) for s in sources if str(s).strip()})
+    color_map = {}
+    for idx, src in enumerate(unique_sources):
+        hue = (idx * 0.618033988749895) % 1.0
+        r, g, b = colorsys.hls_to_rgb(hue, 0.95, 0.55)
+        color_map[src] = f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
+    return color_map
+
+
+def _format_txn_table(sub_df, source_color_map=None):
     out = sub_df.sort_values("Date", ascending=False).copy()
     out["Date"] = out["Date"].dt.strftime("%d %b %Y")
     out["Amount"] = out["Amount"].map(lambda x: f"${_clean_zero(x):,.2f}")
+
     if "SourceFile" in out.columns:
         out = out.rename(columns={"SourceFile": "Source"})
-        return out[["Date", "Description", "Amount", "Source"]]
+        display_df = out[["Date", "Description", "Amount", "Source"]]
+
+        if source_color_map is None:
+            source_color_map = _build_source_color_map(display_df["Source"].dropna().unique())
+
+        def _tint_row(row):
+            bg = source_color_map.get(row["Source"], "")
+            return [f"background-color: {bg}; color: #0F172A;" if bg else "" for _ in row]
+
+        return display_df.style.apply(_tint_row, axis=1)
+
     return out[["Date", "Description", "Amount"]]
 
 
@@ -38,6 +61,11 @@ def render_page3(reset_callback):
         return
 
     metrics = compute_dashboard_metrics(df)
+    source_color_map = (
+        _build_source_color_map(df["SourceFile"].dropna().unique())
+        if "SourceFile" in df.columns
+        else {}
+    )
 
     col_title, col_home = st.columns([5, 1])
     with col_title:
@@ -58,6 +86,7 @@ def render_page3(reset_callback):
                     st.dataframe(preview_df, hide_index=True, width="stretch")
 
     st.write("")
+
 
     # 1. Top KPI Strip - Row 1: Overall Totals
     r1_c1, r1_c2, r1_c3 = st.columns(3, gap="large")
@@ -244,9 +273,11 @@ def render_page3(reset_callback):
                             sc1, sc2 = st.columns([5, 2])
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
                             sc2.markdown(f"**${_clean_zero(sub_sum):,.2f}**")
-                            st.dataframe(_format_txn_table(sub_group), hide_index=True, width="stretch")
+                            st.dataframe(_format_txn_table(sub_group, source_color_map), hide_index=True, width="stretch")
+
                     else:
-                        st.dataframe(_format_txn_table(cat_txns), hide_index=True, width="stretch")
+                        st.dataframe(_format_txn_table(sub_group, source_color_map), hide_index=True, width="stretch")
+
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
