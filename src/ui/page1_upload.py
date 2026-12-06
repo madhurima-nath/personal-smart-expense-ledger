@@ -72,11 +72,12 @@ def render_page1(reset_callback):
     )
 
     st.write("")
+    
     col_demo, col_setup = st.columns([1, 1.6], gap="large")
 
     # Left: One-click Sample Demo
     with col_demo:
-        with st.container(border=True):
+        with st.container(border=True, height=380):
             st.subheader("Explore Sample")
             st.write("View a pre-loaded multi-card expense ledger immediately.")
             st.write("")
@@ -92,12 +93,15 @@ def render_page1(reset_callback):
 
     # Right: Combined Location + CSV Upload
     with col_setup:
-        with st.container(border=True):
-            st.subheader("Build Your Ledger")
-            st.markdown(
-                "<span style='color: #DC2626; font-size: 0.85rem; font-weight: 600;'>* Required</span>",
-                unsafe_allow_html=True,
-            )
+        with st.container(border=True, height=380):
+            hdr_left, hdr_right = st.columns([3, 1])
+            with hdr_left:
+                st.subheader("Build Your Ledger")
+            with hdr_right:
+                st.markdown(
+                    "<div style='text-align: right; padding-top: 0.6rem; color: #EF4444; font-size: 0.85rem; font-weight: 600;'>* Required</div>",
+                    unsafe_allow_html=True,
+                )
 
             # 1. Home Location (State -> City)
             states_map, cities_by_state = _get_us_states_and_cities()
