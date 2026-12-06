@@ -54,7 +54,7 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     return out[["Date", "Description", "Amount"]]
 
 
-def render_page3(reset_callback):
+def render_page2(reset_callback):
     df = st.session_state.get("ledger_df")
     if df is None or df.empty:
         reset_callback()
