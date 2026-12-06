@@ -96,12 +96,24 @@ def render_page2(reset_callback):
     st.session_state["home_city"] = home_city
 
     normalised_df = normalise_ledgers(st.session_state["raw_dfs"])
-    min_dt = normalised_df["Date"].min().date()
-    max_dt = normalised_df["Date"].max().date()
+    dates = normalised_df["Date"]
+    ym = dates.dt.to_period("M")
+    month_counts = ym.value_counts().sort_index()
+    active_months = month_counts.index
+
+    if len(active_months) == 13 and (dates.max() - dates.min()).days <= 366:
+        if month_counts.iloc[0] <= 3:
+            active_months = active_months[1:]
+        elif month_counts.iloc[-1] <= 3:
+            active_months = active_months[:-1]
+
+    header_dates = dates[ym.isin(active_months)]
+    min_dt = header_dates.min().date() if not header_dates.empty else dates.min().date()
+    max_dt = header_dates.max().date() if not header_dates.empty else dates.max().date()
+    num_months = max(1, len(active_months))
 
     # 2. Upload Details
     st.subheader("2. Upload Details")
-    num_months = max(1, round(((max_dt - min_dt).days + 1) / 30.44))
     with st.container(border=True):
         st.write(f"**Files uploaded:** {st.session_state['file_count']} files")
         st.write(f"**Date range:** {min_dt.strftime('%d %b %Y')} to {max_dt.strftime('%d %b %Y')} ({num_months} months)")

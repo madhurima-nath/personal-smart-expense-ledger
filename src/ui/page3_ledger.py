@@ -4,13 +4,6 @@ import streamlit as st
 from core.analytics import compute_dashboard_metrics
 from ui.components import render_footer
 
-expandable_groups = {
-    "Housing & Utilities": ["Housing", "Utilities"],
-    "Transportation": ["Public Transit", "Rideshare", "Car, Gas & Insurance"],
-    "Subscriptions & Installments": ["Subscriptions & Memberships", "Installments & Interest"],
-    "Shopping": ["Shopping", "Entertainment", "Health & Medical"],
-}
-
 category_icons = {
     "Travel & Vacation": "✈️",
     "Housing & Utilities": "🏠",
@@ -21,6 +14,21 @@ category_icons = {
     "Shopping": "🛍️",
     "Fees & Misc": "📎",
 }
+
+
+def _clean_zero(val: float, eps: float = 0.005) -> float:
+    return 0.0 if abs(val) < eps else val
+
+
+def _format_txn_table(sub_df):
+    out = sub_df.sort_values("Date", ascending=False).copy()
+    out["Date"] = out["Date"].dt.strftime("%d %b %Y")
+    out["Amount"] = out["Amount"].map(lambda x: f"${_clean_zero(x):,.2f}")
+    if "SourceFile" in out.columns:
+        out = out.rename(columns={"SourceFile": "Source"})
+        return out[["Date", "Description", "Amount", "Source"]]
+    return out[["Date", "Description", "Amount"]]
+
 
 def render_page3(reset_callback):
     df = st.session_state.get("ledger_df")
@@ -55,13 +63,13 @@ def render_page3(reset_callback):
     r1_c1, r1_c2, r1_c3 = st.columns(3, gap="large")
     with r1_c1:
         with st.container(border=True):
-            st.metric("Total Net Spend", f"${metrics['total_net_spend']:,.0f}")
+            st.metric("Total Net Spend", f"${_clean_zero(metrics['total_net_spend']):,.0f}")
     with r1_c2:
         with st.container(border=True):
-            st.metric("Core Monthly Avg", f"${metrics['monthly_routine_avg']:,.0f}")
+            st.metric("Core Monthly Avg", f"${_clean_zero(metrics['monthly_routine_avg']):,.0f}")
     with r1_c3:
         with st.container(border=True):
-            st.metric("Travel & Vacation", f"${metrics['travel_total']:,.0f}")
+            st.metric("Travel & Vacation", f"${_clean_zero(metrics['travel_total']):,.0f}")
 
     st.write("")
     st.markdown("**Top 3 Spending Categories (Excluding Housing & Utilities)**")
@@ -75,7 +83,7 @@ def render_page3(reset_callback):
                 if idx < len(top3):
                     cat_name, cat_val = top3[idx]
                     icon = category_icons.get(cat_name, "")
-                    st.metric(f"#{idx + 1} · {icon} {cat_name}", f"${cat_val:,.0f}")
+                    st.metric(f"#{idx + 1} · {icon} {cat_name}", f"${_clean_zero(cat_val):,.0f}")
                 else:
                     st.metric(f"#{idx + 1} Category", "$0")
 
@@ -160,10 +168,10 @@ def render_page3(reset_callback):
     with col_split:
         with st.container(border=True, height=410):
             st.subheader("Fixed vs. Variable Spend")
-            fixed_amt = metrics["fixed_total"]
-            var_amt = metrics["variable_total"]
-            fixed_pct = metrics["fixed_pct"]
-            var_pct = metrics["variable_pct"]
+            fixed_amt = _clean_zero(metrics["fixed_total"])
+            var_amt = _clean_zero(metrics["variable_total"])
+            fixed_pct = max(0.0, _clean_zero(metrics["fixed_pct"], eps=0.05))
+            var_pct = max(0.0, _clean_zero(metrics["variable_pct"], eps=0.05))
 
             st.write("")
             st.markdown(
@@ -202,45 +210,43 @@ def render_page3(reset_callback):
 
     st.write("")
 
-    # 4. Full-Width Category Summary Table (Every Category Expandable to Inspect Transactions)
+    # 4. Full-Width Category Summary Table (Consistent Grouped Breakdown)
     with st.container(border=True):
         st.subheader("Category Summary")
         summary_df = metrics["category_summary_df"]
-        sub_df = metrics["subcategory_summary_df"]
 
-        h1, h2, h3, h4 = st.columns([4, 1.5, 1.5, 1.5])
+        h1, h2 = st.columns([5, 2])
         h1.markdown("**Category**")
         h2.markdown("**Total Spend**")
-        h3.markdown("**Monthly Average**")
-        h4.markdown("**Share of Spend**")
         st.markdown("<hr style='margin: 6px 0 12px 0; border-color: #CBD5E1;'>", unsafe_allow_html=True)
 
         for _, row in summary_df.iterrows():
             cat = row["Category"]
             icon = category_icons.get(cat, "")
-            c1, c2, c3, c4 = st.columns([4, 1.5, 1.5, 1.5])
+            total_val = _clean_zero(row["Total"])
+
+            c1, c2 = st.columns([5, 2])
             c1.write(f"{icon}  {cat}")
-            c2.write(f"${row['Total']:,.2f}")
-            c3.write(f"${row['MonthlyAvg']:,.2f}")
-            c4.write(f"{row['Pct']:.1f}%")
+            c2.write(f"${total_val:,.2f}")
 
             cat_txns = df[df["Category"] == cat].sort_values("Date", ascending=False)
             if not cat_txns.empty:
-                with st.expander(f"View {cat} breakdown ({len(cat_txns)} transactions)"):
-                    if cat in expandable_groups:
-                        matching_subs = sub_df[sub_df["Category"] == cat]
-                        for _, srow in matching_subs.iterrows():
-                            sc1, sc2, sc3, sc4 = st.columns([4, 1.5, 1.5, 1.5])
-                            sc1.write(f"**{srow['SubCategory']}**")
-                            sc2.write(f"${srow['Total']:,.2f}")
-                            sc3.write(f"${srow['MonthlyAvg']:,.2f}")
-                            sc4.write(f"{srow['Pct']:.1f}%")
-                        st.write("")
-
-                    display_txns = cat_txns[["Date", "Description", "SubCategory", "Amount"]].copy()
-                    display_txns["Date"] = display_txns["Date"].dt.strftime("%d %b %Y")
-                    display_txns["Amount"] = display_txns["Amount"].map(lambda x: f"${x:,.2f}")
-                    st.dataframe(display_txns, hide_index=True, width="stretch")
+                unique_subs = [s for s in cat_txns["SubCategory"].dropna().unique() if str(s).strip()]
+                with st.expander(f"View {cat} transactions ({len(cat_txns)})"):
+                    if len(unique_subs) > 1:
+                        sub_totals = (
+                            cat_txns.groupby("SubCategory")["Amount"]
+                            .sum()
+                            .sort_values(ascending=False)
+                        )
+                        for sub_name, sub_sum in sub_totals.items():
+                            sub_group = cat_txns[cat_txns["SubCategory"] == sub_name]
+                            sc1, sc2 = st.columns([5, 2])
+                            sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
+                            sc2.markdown(f"**${_clean_zero(sub_sum):,.2f}**")
+                            st.dataframe(_format_txn_table(sub_group), hide_index=True, width="stretch")
+                    else:
+                        st.dataframe(_format_txn_table(cat_txns), hide_index=True, width="stretch")
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
