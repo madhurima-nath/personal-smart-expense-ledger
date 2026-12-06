@@ -28,12 +28,70 @@ pan_pattern = re.compile(r"(?:^|[\s,])(?:4\d{15}|5[1-5]\d{14}|3[47]\d{13}|6(?:01
 ssn_pattern = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 email_pattern = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
 
-date_priority = ["transaction date", "trans date", "date", "post date", "posted date"]
-description_aliases = {"description", "merchant", "merchant name", "payee", "original description", "memo"}
-category_aliases = {"category", "bank category", "transaction category", "type"}
-amount_aliases = {"amount", "transaction amount"}
-debit_aliases = {"debit", "withdrawals", "charge"}
-credit_aliases = {"credit", "deposits", "payment"}
+
+def _parse_currency_series(series: pd.Series) -> pd.Series:
+    """Parses currency strings including '$', commas, and accounting parentheses like '($25.00)'."""
+    s = series.astype(str).str.strip()
+    is_paren_neg = s.str.startswith("(") & s.str.endswith(")")
+    cleaned = s.str.replace(r"[$€£,\s()]", "", regex=True)
+    nums = pd.to_numeric(cleaned, errors="coerce")
+    return nums.where(~is_paren_neg, -nums.abs())
+
+
+def _resolve_columns(df: pd.DataFrame):
+    """Flexibly detects Date, Description, Category, Type, Amount, Debit, and Credit columns."""
+    cols = list(df.columns)
+    norm = {c: re.sub(r"[^a-z0-9\s]", " ", c.lower()).strip() for c in cols}
+
+    def pick_by_patterns(patterns):
+        for pat in patterns:
+            for col, clean_name in norm.items():
+                if re.search(pat, clean_name):
+                    return col
+        return None
+
+    date_col = pick_by_patterns([
+        r"\b(?:transaction|trans)\s*date\b",
+        r"\b(?:post|posted|posting)\s*date\b",
+        r"\bdate\b",
+    ])
+    desc_col = pick_by_patterns([
+        r"\b(?:original\s*)?description\b",
+        r"\bmerchant(?:\s*name)?\b",
+        r"\bpayee\b",
+        r"\b(?:memo|details|narrative|particulars)\b",
+    ])
+    cat_col = pick_by_patterns([
+        r"\b(?:bank\s*|transaction\s*)?category\b",
+        r"\btype\b",
+    ])
+    type_col = pick_by_patterns([r"\b(?:transaction\s*)?type\b"])
+    amt_col = pick_by_patterns([
+        r"\b(?:transaction\s*)?(?:amount|amt)\b",
+        r"\b(?:charge\s*amount|billed\s*amount)\b",
+    ])
+    debit_col = pick_by_patterns([r"\b(?:debit|withdrawal|charge|outflow)s?\b"])
+    credit_col = pick_by_patterns([r"\b(?:credit|deposit|payment|inflow)s?\b"])
+
+    # Content-based fallback for unusual headers
+    if not date_col:
+        for col in cols:
+            parsed = pd.to_datetime(df[col], format="mixed", errors="coerce")
+            if parsed.notna().mean() >= 0.8:
+                date_col = col
+                break
+
+    if not amt_col and not (debit_col or credit_col):
+        for col in cols:
+            if col in {date_col, desc_col, cat_col, type_col}:
+                continue
+            nums = _parse_currency_series(df[col])
+            if nums.notna().mean() >= 0.8:
+                amt_col = col
+                break
+
+    return date_col, desc_col, cat_col, type_col, amt_col, debit_col, credit_col
+
 
 def validate_uploaded_files(uploaded_files):
     """Validates uploaded CSV files for format, PII, checking/savings records, schema, and 12-month window."""
@@ -65,6 +123,8 @@ def validate_uploaded_files(uploaded_files):
         except Exception:
             return False, f"File rejected: The uploaded CSV file is empty or unreadable. {standard_rejection_suffix}"
 
+        # Drop completely empty trailing/summary rows
+        df = df.dropna(how="all")
         if df.empty or len(df) < 1:
             return False, f"File rejected: The uploaded CSV file is empty or unreadable. {standard_rejection_suffix}"
 
@@ -84,12 +144,7 @@ def validate_uploaded_files(uploaded_files):
             if not card_vals.empty and card_vals.str.len().max() > 4:
                 return False, f"File rejected: Personal information or account details detected. {standard_rejection_suffix}"
 
-        date_col = next((cols_lower[d] for d in date_priority if d in cols_lower), None)
-        desc_col = next((cols_lower[c] for c in cols_lower if c in description_aliases), None)
-        cat_col = next((cols_lower[c] for c in cols_lower if c in category_aliases), None)
-        amt_col = next((cols_lower[c] for c in cols_lower if c in amount_aliases), None)
-        debit_col = next((cols_lower[c] for c in cols_lower if c in debit_aliases), None)
-        credit_col = next((cols_lower[c] for c in cols_lower if c in credit_aliases), None)
+        date_col, desc_col, cat_col, type_col, amt_col, debit_col, credit_col = _resolve_columns(df)
 
         if not date_col or not desc_col or (not amt_col and not (debit_col or credit_col)):
             return False, f"File rejected: Invalid or missing transaction details. {standard_rejection_suffix}"
@@ -106,7 +161,7 @@ def validate_uploaded_files(uploaded_files):
         if checking_text_pattern.search(sample_str):
             return False, f"File rejected: Checking or savings account activity detected. {standard_rejection_suffix}"
 
-        parsed_dates = pd.to_datetime(df[date_col], errors="coerce")
+        parsed_dates = pd.to_datetime(df[date_col], format="mixed", errors="coerce")
         if parsed_dates.isna().any():
             return False, f"File rejected: Invalid or missing transaction dates. {standard_rejection_suffix}"
 
@@ -115,26 +170,17 @@ def validate_uploaded_files(uploaded_files):
 
         clean_df = pd.DataFrame()
         clean_df["Date"] = parsed_dates
-        clean_df["Description"] = df[desc_col].astype(str).str.strip()
+        clean_df["Description"] = df[desc_col].fillna("").astype(str).str.strip()
         clean_df["BankCategory"] = df[cat_col].fillna("").astype(str).str.strip() if cat_col else ""
+        clean_df["TransactionType"] = df[type_col].fillna("").astype(str).str.strip() if type_col else ""
         clean_df["SourceFile"] = f.name
 
         if amt_col:
-            clean_df["RawAmount"] = pd.to_numeric(
-                df[amt_col].astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce"
-            )
+            clean_df["RawAmount"] = _parse_currency_series(df[amt_col])
             clean_df["HasSplitCols"] = False
         else:
-            debits = (
-                pd.to_numeric(df[debit_col].astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce").fillna(0.0)
-                if debit_col
-                else 0.0
-            )
-            credits = (
-                pd.to_numeric(df[credit_col].astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce").fillna(0.0)
-                if credit_col
-                else 0.0
-            )
+            debits = _parse_currency_series(df[debit_col]).fillna(0.0) if debit_col else 0.0
+            credits = _parse_currency_series(df[credit_col]).fillna(0.0) if credit_col else 0.0
             clean_df["RawAmount"] = debits.abs() - credits.abs()
             clean_df["HasSplitCols"] = True
 
