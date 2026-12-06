@@ -194,8 +194,12 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
         all_max_dates.append(parsed_dates.max())
 
         amt_cols = [c for c in [amt_col, debit_col, credit_col] if c]
-        amt_cols_text = " ".join(amt_cols)
-        amt_sample = "\n".join(df[amt_cols].astype(str).values.flatten().tolist())
+        amt_cols_text = " ".join(str(c) for c in amt_cols)
+        amt_sample = "\n".join(
+            str(val) for col in amt_cols for val in df[col].fillna("").astype(str).tolist()
+        )
+
+
         file_currency = _detect_currency_from_csv(amt_cols_text, amt_sample)
         if file_currency:
             detected_currencies.add(file_currency)
