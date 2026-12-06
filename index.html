@@ -11,12 +11,12 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">Loading Personal Smart Expense Ledger...</div>
     <script src="https://jsdelivr.net"></script>
     <script>
       stlite.mount(
         {
-          requirements: ["pandas", "plotly", "geonamescache", "rapidfuzz"],
+          requirements: ["pandas", "plotly", "geonamescache"],
           entrypoint: "app.py",
           files: {
             "app.py": { url: "./src/app.py" },
