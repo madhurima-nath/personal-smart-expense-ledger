@@ -2,40 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="refresh" content="0; url=https://streamlit.app" />
+    <script>
+      window.location.replace("https://streamlit.app");
+    </script>
     <title>Personal Smart Expense Ledger</title>
-    <link
-      rel="stylesheet"
-      href="https://jsdelivr.net"
-    />
   </head>
   <body>
-    <div id="root">Loading Personal Smart Expense Ledger...</div>
-    <script src="https://jsdelivr.net"></script>
-    <script>
-      stlite.mount(
-        {
-          requirements: ["pandas", "plotly"],
-          entrypoint: "app.py",
-          files: {
-            "app.py": { url: "./src/app.py" },
-            "data/cities5000.json": { url: "./src/data/cities5000.json" },
-            "data/us_states.json": { url: "./src/data/us_states.json" },
-            "ui/__init__.py": "",
-            "ui/components.py": { url: "./src/ui/components.py" },
-            "ui/page1_upload.py": { url: "./src/ui/page1_upload.py" },
-            "ui/page2_ledger.py": { url: "./src/ui/page2_ledger.py" },
-            "core/__init__.py": "",
-            "core/validator.py": { url: "./src/core/validator.py" },
-            "core/normaliser.py": { url: "./src/core/normaliser.py" },
-            "core/categoriser.py": { url: "./src/core/categoriser.py" },
-            "core/analytics.py": { url: "./src/core/analytics.py" },
-            "core/sample_data.py": { url: "./src/core/sample_data.py" },
-          },
-        },
-        document.getElementById("root")
-      );
-    </script>
+    <p>
+      Opening <a href="https://streamlit.app">Personal Smart Expense Ledger</a>...
+    </p>
   </body>
 </html>
