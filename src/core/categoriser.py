@@ -251,7 +251,7 @@ def categorise_transactions(
 ) -> pd.DataFrame:
     """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank Category -> Keywords."""
     result = df.copy()
-    result["Date"] = pd.to_datetime(result["Date"])
+    result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
     distant_city_regex = _build_distant_city_pattern(home_city, home_state, min_miles=100.0)
 
