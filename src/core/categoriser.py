@@ -15,11 +15,28 @@ travel_merchants = [
     "airport"
 ]
 
-
-# Load offline city coordinates once at startup
 _gc = geonamescache.GeonamesCache(min_city_population=5000)
 _all_cities = _gc.get_cities()
 _us_states_by_name = {v["name"].lower(): k for k, v in _gc.get_us_states().items()}
+
+_city_aliases = {
+    "nyc": "new york city",
+    "new york": "new york city",
+    "manhattan": "new york city",
+    "brooklyn": "new york city",
+    "queens": "new york city",
+    "bronx": "new york city",
+    "staten island": "new york city",
+    "la": "los angeles",
+    "sf": "san francisco",
+    "dc": "washington",
+}
+
+_nyc_metro_exclusions = {
+    "new york", "new york city", "nyc", "manhattan", "brooklyn",
+    "queens", "bronx", "staten island", "lafayette", "broadway",
+    "jersey city", "hoboken", "newark", "weehawken", "fort lee",
+}
 
 
 def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -33,9 +50,15 @@ def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
 
 
 def _find_home_coords(home_city: str, home_state: str):
-    """Finds (latitude, longitude) for home_city + home_state, falling back to state's largest city."""
-    city_l = home_city.strip().lower()
-    state_code = _us_states_by_name.get(home_state.strip().lower(), "")
+    """Finds (latitude, longitude, state_code) for home_city + home_state."""
+    raw_city = home_city.strip().lower()
+    city_l = _city_aliases.get(raw_city, raw_city)
+
+    state_input = home_state.strip().lower()
+    if len(state_input) == 2 and state_input.upper() in _us_states_by_name.values():
+        state_code = state_input.upper()
+    else:
+        state_code = _us_states_by_name.get(state_input, "")
 
     exact_matches = [
         c for c in _all_cities.values()
@@ -44,34 +67,47 @@ def _find_home_coords(home_city: str, home_state: str):
         and c["name"].strip().lower() == city_l
     ]
     if exact_matches:
-        best = max(exact_matches, key=lambda c: c["population"])
-        return best["latitude"], best["longitude"]
+        best = max(exact_matches, key=lambda c: c.get("population", 0))
+        return best["latitude"], best["longitude"], state_code
 
     state_cities = [
         c for c in _all_cities.values()
         if c["countrycode"] == "US" and c["admin1code"] == state_code
     ]
     if state_cities:
-        best = max(state_cities, key=lambda c: c["population"])
-        return best["latitude"], best["longitude"]
+        best = max(state_cities, key=lambda c: c.get("population", 0))
+        return best["latitude"], best["longitude"], state_code
 
     return None
 
 
 def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: float = 100.0):
-    """Builds a compiled regex matching cities (pop >= 15k) at least `min_miles` from home."""
+    """Builds a compiled regex matching major US cities (pop >= 25k) at least `min_miles` from home."""
     coords = _find_home_coords(home_city, home_state)
     if not coords:
         return None
 
-    home_lat, home_lon = coords
-    home_city_l = home_city.strip().lower()
+    home_lat, home_lon, home_state_code = coords
+    raw_city = home_city.strip().lower()
+    home_city_l = _city_aliases.get(raw_city, raw_city)
     distant_names = set()
 
+    excluded_states = {home_state_code}
+    if home_state_code in {"NY", "NJ"}:
+        excluded_states.update({"NY", "NJ"})
+
     for c in _all_cities.values():
-        name_l = c["name"].strip().lower()
-        if len(name_l) < 5 or name_l == home_city_l:
+        if c["countrycode"] != "US":
             continue
+        if c.get("population", 0) < 25000:
+            continue
+        if c["admin1code"] in excluded_states:
+            continue
+
+        name_l = c["name"].strip().lower()
+        if len(name_l) < 6 or name_l == home_city_l or name_l in _nyc_metro_exclusions:
+            continue
+
         dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
         if dist >= min_miles:
             distant_names.add(name_l)
@@ -82,8 +118,6 @@ def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: floa
     escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
     return re.compile(r"\b(?:" + "|".join(escaped) + r")\b")
 
-
-# Maps specific bank-supplied Category strings directly when available in the CSV
 bank_category_map = {
     "travel": ("Travel & Vacation", "Travel & Vacation"),
     "airfare": ("Travel & Vacation", "Travel & Vacation"),
@@ -108,10 +142,13 @@ bank_category_map = {
     "fee": ("Fees & Misc", "Fees & Misc"),
 }
 
-# Broad bank labels checked after keyword & fuzzy rules so stores like Trader Joe's/Target aren't overridden
 broad_bank_categories = {
     "merchandise": ("Shopping", "Shopping"),
     "shopping": ("Shopping", "Shopping"),
+    "other": ("Shopping", "Shopping"),
+    "other services": ("Shopping", "Shopping"),
+    "miscellaneous": ("Fees & Misc", "Fees & Misc"),
+    "misc": ("Fees & Misc", "Fees & Misc"),
 }
 
 category_keywords = {
@@ -137,7 +174,6 @@ category_keywords = {
         "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
         "cta", "wmata", "mbta", "clipper", "subway", "transit", "metro", "rail", "commuter"
     ],
-
     ("Transportation", "Rideshare"): [
         "uber trip", "uber *trip", "lyft", "curb ", "yellow cab", "taxi"
     ],
@@ -161,7 +197,8 @@ category_keywords = {
         "sephora", "ulta", "muji", "uniqlo", "diptyque", "fueguia", "nicolai",
         "goods for the study", "amazon", "amzn", "apple store", "chillemi",
         "angelo's shoe", "new spring cleaners", "zara", "h&m", "nordstrom",
-        "bloomingdale", "macy's", "nike", "lululemon", "ikea", "home depot"
+        "bloomingdale", "macy's", "nike", "lululemon", "ikea", "home depot",
+        "vivaia", "rei ", "rei #"
     ],
     ("Shopping", "Entertainment"): [
         "telecharge", "carnegie hall", "lincoln center", "city center",
@@ -188,7 +225,6 @@ fixed_subcategories = {
     "installments & interest",
 }
 
-
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     """Identifies merchants appearing across multiple months with consistent charges."""
     temp = df.copy()
@@ -199,7 +235,6 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
 
 
 def _match_category(desc_lower: str, bank_cat_lower: str):
-    # 1. Check specific overrides first (e.g., Rideshare vs. Public Transit vs. Subscriptions)
     specific_overrides = [
         ("Transportation", "Public Transit"),
         ("Transportation", "Rideshare"),
@@ -207,23 +242,20 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
         ("Subscriptions & Installments", "Installments & Interest"),
         ("Housing & Utilities", "Housing"),
         ("Housing & Utilities", "Utilities"),
-        ]
+    ]
     for pair in specific_overrides:
         if any(kw in desc_lower for kw in category_keywords[pair]):
             return pair
 
-    # 2. Use specific bank-supplied Category column directly when present and meaningful
-    if bank_cat_lower and bank_cat_lower not in {"other", "miscellaneous", "misc", "other services"}:
+    if bank_cat_lower:
         for bank_kw, mapped_pair in bank_category_map.items():
             if bank_kw in bank_cat_lower:
                 return mapped_pair
 
-    # 3. Direct keyword match on description
     for (cat, subcat), keywords in category_keywords.items():
         if any(kw in desc_lower for kw in keywords):
             return cat, subcat
 
-    # 4. Fuzzy fallback on description
     best_score = 0
     best_pair = None
     for (cat, subcat), keywords in category_keywords.items():
@@ -235,7 +267,6 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
     if best_pair:
         return best_pair
 
-    # 5. Broad bank category fallback ("Merchandise" / "Shopping") if no merchant matched
     if bank_cat_lower:
         for bank_kw, mapped_pair in broad_bank_categories.items():
             if bank_kw in bank_cat_lower:
@@ -249,7 +280,7 @@ def categorise_transactions(
     home_city: str,
     home_state: str,
 ) -> pd.DataFrame:
-    """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Bank Category -> Keywords."""
+    """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Card Category -> Keywords."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
@@ -268,7 +299,6 @@ def categorise_transactions(
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
 
-        # Distinguish local transit/rideshare from genuine out-of-town travel
         is_local_transit = any(
             tok in desc_lower
             for tok in category_keywords[("Transportation", "Public Transit")]
@@ -280,11 +310,9 @@ def categorise_transactions(
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
             cat, subcat = _match_category(desc_lower, bank_cat_lower)
-            # Upgrade uncategorised items or non-recurring transit in a city 100+ miles away to Travel & Vacation
-            if cat in {"Fees & Misc", "Transportation"} and not is_recurring and distant_city_regex:
+            if cat == "Fees & Misc" and not is_recurring and distant_city_regex:
                 if distant_city_regex.search(desc_lower):
                     cat, subcat = "Travel & Vacation", "Travel & Vacation"
-
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Vacation")
         categories.append(cat)
