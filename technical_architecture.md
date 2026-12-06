@@ -13,14 +13,15 @@ personal-smart-expense-ledger/
 └── src/
     ├── app.py                  # Main application router, session state manager, and global CSS
     ├── data/
-    │   ├── cities5000.json     # Offline US city dataset (population >= 5,000) for fast lookup
+    │   ├── countries.json      # Offline country codes, names, and ISO currency mappings
+    │   ├── cities5000.json     # Offline global city dataset (population >= 5,000) for fast lookup
     │   └── us_states.json      # Offline US state code and name mapping
     ├── ui/
     │   ├── components.py       # Shared header, floating error modal, and copyright footer
-    │   ├── page1_upload.py     # Page 1: Demo preview, State -> City selector, and CSV uploader
+    │   ├── page1_upload.py     # Page 1: Demo preview, Country -> State/City selector, and CSV uploader
     │   └── page2_ledger.py     # Page 2: KPIs, Plotly charts, and source-tinted category tables
     └── core/
-        ├── validator.py        # Flexible schema resolution, PII checks, and file rejection rules
+        ├── validator.py        # Flexible schema resolution, global currency/date parsing, and PII checks
         ├── normaliser.py       # Sign polarity standardisation, bill payment exclusion, and deduplication
         ├── categoriser.py      # Recurrence detection, 100+ mile travel logic, and fuzzy category mapping
         ├── analytics.py        # KPI calculations, boundary spillover trimming, and chart aggregations
@@ -48,8 +49,8 @@ personal-smart-expense-ledger/
 Uploaded CSVs flow sequentially through four core modules in `src/core/`:
 
 1. **Validation & Ingestion (`validator.py`)**
-   * Uses regex pattern matching and data-type content inference (`_resolve_columns`) to detect Date, Description, Category, Type, and Amount/Debit/Credit columns across varied card issuers (including currency-labeled headers like `Amount (USD)` and parenthesized negative values).
-   * Preserves card payment rows so downstream polarity detection can infer debit/credit sign conventions.
+   * Uses regex pattern matching and data-type content inference (`_resolve_columns`) to detect Date, Description, Category, Type, and Amount/Debit/Credit columns across varied card issuers (including `DD/MM/YYYY` date parsing for non-US countries, global currency symbols/codes, and parenthesized negative values).
+   * Rejects files containing mixed currencies or personal/checking-account records, while preserving card payment rows for downstream polarity inference.
 
 2. **Ledger Normalisation (`normaliser.py`)**
    * Infers sign polarity per uploaded file by inspecting card payment rows (`Payment`, `ACH Deposit`, `Autopay`) or dominant sign counts.
@@ -60,7 +61,7 @@ Uploaded CSVs flow sequentially through four core modules in `src/core/`:
      1. **Recurrence Detection:** Flags merchants billed across 2+ distinct calendar months as recurring/fixed.
      2. **Direct Travel Detection:** Matches airlines, hotels, car rentals, and travel portals.
      3. **Category & Keyword Matching:** Matches card-supplied categories (exact substring + `rapidfuzz` `token_set_ratio`, with a built-in `difflib` fallback) followed by merchant keyword and fuzzy description matching.
-     4. **Out-of-Town Travel Upgrade:** Uses offline US city coordinates (`src/data/cities5000.json`, population >= 25,000) and Haversine distance to upgrade non-recurring purchases in US cities 100+ miles outside the user's home metro area to `Travel & Vacation`.
+     4. **Out-of-Town Travel Upgrade:** Uses offline city coordinates (`src/data/cities5000.json`, population >= 25,000) and Haversine distance to upgrade non-recurring purchases in cities 100+ miles outside the user's home metro area to `Travel & Vacation`.
 
 4. **Dashboard Analytics (`analytics.py`)**
    * Trims boundary billing-lag spillover months (`<= 3` carry-over transactions when a `<= 366`-day window spans 13 calendar months) so period labels and monthly averages reflect accurate 12-month usage without dropping transactions from total spend.
@@ -76,5 +77,6 @@ Uploaded CSVs flow sequentially through four core modules in `src/core/`:
 | **Bank Account Activity** | Running balance, check numbers, payroll, Zelle, wire transfers, ATM activity | File rejected: Checking or savings account activity detected. Please upload a standard card transactions CSV. |
 | **Missing Schema** | Unable to resolve Date, Description, or Amount/Debit/Credit columns | File rejected: Invalid or missing transaction details. Please upload a standard card transactions CSV. |
 | **Invalid Dates** | Any unparseable or blank date cell | File rejected: Invalid or missing transaction dates. Please upload a standard card transactions CSV. |
+| **Mixed Currencies** | Uploaded CSVs contain multiple distinct currency symbols/codes | File rejected: Mixed currencies detected (...). Please upload a standard card transactions CSV. |
 | **Date Span > 12 Months** | Earliest to latest transaction spans more than 12 months (366 days) | File rejected: Date window exceeds 12 months (maximum 12 months allowed). Please upload a standard card transactions CSV. |
-| **Zero Expenses** | Only `$0.00` rows or bill payments remain | File rejected: No valid expense transactions found in the uploaded CSV. Please upload a standard card transactions CSV. |
+| **Zero Expenses** | Only `0.00` rows or bill payments remain | File rejected: No valid expense transactions found in the uploaded CSV. Please upload a standard card transactions CSV. |
