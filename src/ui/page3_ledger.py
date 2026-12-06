@@ -8,17 +8,17 @@ expandable_groups = {
     "Housing & Utilities": ["Housing", "Utilities"],
     "Transportation": ["Public Transit", "Rideshare", "Car, Gas & Insurance"],
     "Subscriptions & Installments": ["Subscriptions & Memberships", "Installments & Interest"],
-    "Shopping, Entertainment & Health": ["Shopping", "Entertainment", "Health & Medical"],
+    "Shopping": ["Shopping", "Entertainment", "Health & Medical"],
 }
 
 category_icons = {
-    "Travel & Trips": "✈️",
+    "Travel & Vacation": "✈️",
     "Housing & Utilities": "🏠",
     "Groceries": "🛒",
     "Restaurants & Dining": "🍽️",
     "Transportation": "🚇",
     "Subscriptions & Installments": "🔄",
-    "Shopping, Entertainment & Health": "🛍️",
+    "Shopping": "🛍️",
     "Fees & Misc": "📎",
 }
 

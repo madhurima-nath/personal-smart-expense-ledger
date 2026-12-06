@@ -55,10 +55,13 @@ def render_page1():
                     st.rerun()
                 else:
                     st.session_state["is_demo"] = False
+                    st.session_state["ledger_df"] = None
+                    st.session_state.pop("demo_previews", None)
                     st.session_state["raw_dfs"] = result
                     st.session_state["file_count"] = len(uploaded_files)
                     st.session_state["page"] = 2
                     st.rerun()
+
 
     st.write("")
     with st.container(border=True):

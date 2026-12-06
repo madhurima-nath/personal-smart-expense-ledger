@@ -1,13 +1,13 @@
 import pandas as pd
 
 top_level_order = [
-    "Travel & Trips",
+    "Travel & Vacation",
     "Housing & Utilities",
     "Groceries",
     "Restaurants & Dining",
     "Transportation",
     "Subscriptions & Installments",
-    "Shopping, Entertainment & Health",
+    "Shopping",
     "Fees & Misc",
 ]
 
@@ -23,7 +23,7 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
     num_months = max(1, df["YearMonth"].nunique())
 
     total_net_spend = df["Amount"].sum()
-    travel_total = df[df["Category"] == "Travel & Trips"]["Amount"].sum()
+    travel_total = df[df["Category"] == "Travel & Vacation"]["Amount"].sum()
     routine_total = total_net_spend - travel_total
     monthly_routine_avg = routine_total / num_months
 

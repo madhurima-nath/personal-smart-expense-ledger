@@ -24,10 +24,10 @@ metro_transit_by_state = {
 
 # Maps specific bank-supplied Category strings directly when available in the CSV
 bank_category_map = {
-    "travel": ("Travel & Trips", "Travel & Trips"),
-    "airfare": ("Travel & Trips", "Travel & Trips"),
-    "lodging": ("Travel & Trips", "Travel & Trips"),
-    "hotel": ("Travel & Trips", "Travel & Trips"),
+    "travel": ("Travel & Vacation", "Travel & Vacation"),
+    "airfare": ("Travel & Vacation", "Travel & Vacation"),
+    "lodging": ("Travel & Vacation", "Travel & Vacation"),
+    "hotel": ("Travel & Vacation", "Travel & Vacation"),
     "dining": ("Restaurants & Dining", "Restaurants & Dining"),
     "restaurant": ("Restaurants & Dining", "Restaurants & Dining"),
     "food & drink": ("Restaurants & Dining", "Restaurants & Dining"),
@@ -37,10 +37,10 @@ bank_category_map = {
     "membership": ("Subscriptions & Installments", "Subscriptions & Memberships"),
     "gas": ("Transportation", "Car, Gas & Insurance"),
     "automotive": ("Transportation", "Car, Gas & Insurance"),
-    "entertainment": ("Shopping, Entertainment & Health", "Entertainment"),
-    "health": ("Shopping, Entertainment & Health", "Health & Medical"),
-    "medical": ("Shopping, Entertainment & Health", "Health & Medical"),
-    "pharmacy": ("Shopping, Entertainment & Health", "Health & Medical"),
+    "entertainment": ("Shopping", "Entertainment"),
+    "health": ("Shopping", "Health & Medical"),
+    "medical": ("Shopping", "Health & Medical"),
+    "pharmacy": ("Shopping", "Health & Medical"),
     "utilities": ("Housing & Utilities", "Utilities"),
     "phone": ("Housing & Utilities", "Utilities"),
     "internet": ("Housing & Utilities", "Utilities"),
@@ -49,8 +49,8 @@ bank_category_map = {
 
 # Broad bank labels checked after keyword & fuzzy rules so stores like Trader Joe's/Target aren't overridden
 broad_bank_categories = {
-    "merchandise": ("Shopping, Entertainment & Health", "Shopping"),
-    "shopping": ("Shopping, Entertainment & Health", "Shopping"),
+    "merchandise": ("Shopping", "Shopping"),
+    "shopping": ("Shopping", "Shopping"),
 }
 
 category_keywords = {
@@ -93,7 +93,7 @@ category_keywords = {
     ("Subscriptions & Installments", "Installments & Interest"): [
         "affirm", "klarna", "afterpay", "installment", "interest charge"
     ],
-    ("Shopping, Entertainment & Health", "Shopping"): [
+    ("Shopping", "Shopping"): [
         "tiffany", "loewe", "mytheresa", "polene", "strathberry",
         "altman luggage", "saks", "printemps", "patagonia", "cuyana",
         "sephora", "ulta", "muji", "uniqlo", "diptyque", "fueguia", "nicolai",
@@ -101,14 +101,14 @@ category_keywords = {
         "angelo's shoe", "new spring cleaners", "zara", "h&m", "nordstrom",
         "bloomingdale", "macy's", "nike", "lululemon", "ikea", "home depot"
     ],
-    ("Shopping, Entertainment & Health", "Entertainment"): [
+    ("Shopping", "Entertainment"): [
         "telecharge", "carnegie hall", "lincoln center", "city center",
         "symphony space", "world music", "broadway", "amc ", "regal",
         "angelika", "ifc center", "film forum", "museum", "moma",
         "metropolitan museum", "guggenheim", "whitney", "marathon", "nyrr",
         "ticketmaster", "stubhub", "eventbrite"
     ],
-    ("Shopping, Entertainment & Health", "Health & Medical"): [
+    ("Shopping", "Health & Medical"): [
         "cvs", "walgreens", "duane reade", "pharmacy", "dental", "dentist",
         "medical", "hospital", "clinic", "urgent care", "citymd", "optometry",
         "vision", "doctor", "dermatology", "one medical", "quest diag"
@@ -181,6 +181,7 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
 
     return "Fees & Misc", "Fees & Misc"
 
+
 def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
@@ -221,14 +222,15 @@ def categorise_transactions(
             for tok in category_keywords[("Transportation", "Public Transit")]
             + category_keywords[("Transportation", "Rideshare")]
         )
+
         is_bank_travel = (bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}) and not is_local_transit
 
         if (is_travel_merchant or is_bank_travel or is_foreign_transit) and not is_recurring:
-            cat, subcat = "Travel & Trips", "Travel & Trips"
+            cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
             cat, subcat = _match_category(desc_lower, bank_cat_lower)
 
-        fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Trips")
+        fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Vacation")
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
