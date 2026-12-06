@@ -1,4 +1,6 @@
+import math
 import re
+import geonamescache
 import pandas as pd
 from rapidfuzz import fuzz
 
@@ -9,7 +11,8 @@ travel_merchants = [
     "chase travel", "amex travel", "capital one travel", "booking.com",
     "expedia", "hotels.com", "airbnb", "vrbo", "marriott", "hilton",
     "hyatt", "ihg", "westin", "sheraton", "four seasons", "ritz-carlton",
-    "gateway arch", "lax flyaway", "amtrak", "enterprise rent", "hertz", "avis", "national car"
+    "gateway arch", "lax flyaway", "amtrak", "enterprise rent", "hertz", "avis", "national car",
+    "airport"
 ]
 
 metro_transit_by_state = {
@@ -20,7 +23,92 @@ metro_transit_by_state = {
     "indiana": ["northern indiana commuter", "south shore line"],
     "district of columbia": ["smartrip", "wmata"],
     "massachusetts": ["mbta", "charliecard"],
+    "missouri": ["stl metro", "metrolink"],
+    "washington": ["orca", "sound transit", "king county metro", "seattle monorail"],
 }
+
+# Load offline city coordinates once at startup
+_gc = geonamescache.GeonamesCache(min_city_population=5000)
+_all_cities = _gc.get_cities()
+_us_states_by_name = {v["name"].lower(): k for k, v in _gc.get_us_states().items()}
+
+# Common words or brand names that collide with city names
+_ambiguous_city_words = {
+    "mobile", "phoenix", "aurora", "mesa", "reading", "union", "orange",
+    "corona", "paradise", "independence", "enterprise", "spring", "park",
+    "lake", "valley", "bay", "center", "central", "north", "south", "east", "west",
+    "normal", "bath", "nice", "deal", "sale", "gap", "york", "victoria", "regina",
+    "alexandria", "columbia", "richmond", "jackson", "madison", "lincoln", "franklin"
+}
+
+_brand_false_positives = (
+    "boston market", "california pizza", "new york times", "nytimes",
+    "philadelphia cream", "chicago pizza", "texas roadhouse", "outback steakhouse"
+)
+
+
+def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calculates great-circle distance in miles between two (lat, lon) points."""
+    r_miles = 3958.8
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * r_miles * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _find_home_coords(home_city: str, home_state: str):
+    """Finds (latitude, longitude) for home_city + home_state, falling back to state's largest city."""
+    city_l = home_city.strip().lower()
+    state_code = _us_states_by_name.get(home_state.strip().lower(), "")
+
+    exact_matches = [
+        c for c in _all_cities.values()
+        if c["countrycode"] == "US"
+        and c["admin1code"] == state_code
+        and c["name"].strip().lower() == city_l
+    ]
+    if exact_matches:
+        best = max(exact_matches, key=lambda c: c["population"])
+        return best["latitude"], best["longitude"]
+
+    state_cities = [
+        c for c in _all_cities.values()
+        if c["countrycode"] == "US" and c["admin1code"] == state_code
+    ]
+    if state_cities:
+        best = max(state_cities, key=lambda c: c["population"])
+        return best["latitude"], best["longitude"]
+
+    return None
+
+
+def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: float = 100.0):
+    """Builds a compiled regex matching cities (pop >= 15k) at least `min_miles` from home."""
+    coords = _find_home_coords(home_city, home_state)
+    if not coords:
+        return None
+
+    home_lat, home_lon = coords
+    home_city_l = home_city.strip().lower()
+    distant_names = set()
+
+    for c in _all_cities.values():
+        if c["population"] < 15000:
+            continue
+        name_l = c["name"].strip().lower()
+        if len(name_l) < 5 or name_l in _ambiguous_city_words or name_l == home_city_l:
+            continue
+        dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
+        if dist >= min_miles:
+            distant_names.add(name_l)
+
+    if not distant_names:
+        return None
+
+    escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
+    return re.compile(r"\b(?:" + "|".join(escaped) + r")\b")
+
 
 # Maps specific bank-supplied Category strings directly when available in the CSV
 bank_category_map = {
@@ -145,7 +233,7 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
         ("Subscriptions & Installments", "Installments & Interest"),
         ("Housing & Utilities", "Housing"),
         ("Housing & Utilities", "Utilities"),
-    ]
+        ]
     for pair in specific_overrides:
         if any(kw in desc_lower for kw in category_keywords[pair]):
             return pair
@@ -192,6 +280,7 @@ def categorise_transactions(
     home_state_lower = home_state.strip().lower()
     home_transit_tokens = set(metro_transit_by_state.get(home_state_lower, []))
     recurring_merchants = _detect_recurring_merchants(result)
+    distant_city_regex = _build_distant_city_pattern(home_city, home_state, min_miles=100.0)
 
     categories = []
     subcategories = []
@@ -216,16 +305,20 @@ def categorise_transactions(
             if is_foreign_transit:
                 break
 
+        is_distant_city = False
+        if distant_city_regex and not any(bp in desc_lower for bp in _brand_false_positives):
+            if distant_city_regex.search(desc_lower):
+                is_distant_city = True
+
         # Distinguish local transit/rideshare from genuine out-of-town travel
         is_local_transit = any(
             tok in desc_lower
             for tok in category_keywords[("Transportation", "Public Transit")]
             + category_keywords[("Transportation", "Rideshare")]
         )
-
         is_bank_travel = (bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}) and not is_local_transit
 
-        if (is_travel_merchant or is_bank_travel or is_foreign_transit) and not is_recurring:
+        if (is_travel_merchant or is_bank_travel or is_foreign_transit or is_distant_city) and not is_recurring:
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
             cat, subcat = _match_category(desc_lower, bank_cat_lower)
