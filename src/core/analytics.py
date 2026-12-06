@@ -14,13 +14,23 @@ top_level_order = [
 
 def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
     """Computes KPIs, monthly totals, fixed vs. variable split, and category summary tables."""
-    min_dt = df["Date"].min()
-    max_dt = df["Date"].max()
-    period_label = f"{min_dt.strftime('%b %Y')} - {max_dt.strftime('%b %Y')}"
-
     df = df.copy()
     df["YearMonth"] = df["Date"].dt.to_period("M")
-    num_months = max(1, df["YearMonth"].nunique())
+
+    # Trim boundary spillover month (<= 3 carry-over rows) when a <= 366-day window spans 13 calendar months
+    month_counts = df["YearMonth"].value_counts().sort_index()
+    active_months = month_counts.index
+    if len(active_months) == 13 and (df["Date"].max() - df["Date"].min()).days <= 366:
+        if month_counts.iloc[0] <= 3:
+            active_months = active_months[1:]
+        elif month_counts.iloc[-1] <= 3:
+            active_months = active_months[:-1]
+
+    header_dates = df[df["YearMonth"].isin(active_months)]["Date"]
+    min_dt = header_dates.min() if not header_dates.empty else df["Date"].min()
+    max_dt = header_dates.max() if not header_dates.empty else df["Date"].max()
+    period_label = f"{min_dt.strftime('%b %Y')} - {max_dt.strftime('%b %Y')}"
+    num_months = max(1, len(active_months))
 
     total_net_spend = df["Amount"].sum()
     travel_total = df[df["Category"] == "Travel & Vacation"]["Amount"].sum()

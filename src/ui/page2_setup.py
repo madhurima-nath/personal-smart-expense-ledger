@@ -1,92 +1,46 @@
+import geonamescache
 import streamlit as st
 
 from core.categoriser import categorise_transactions
 from core.normaliser import normalise_ledgers
 from ui.components import render_footer, render_header
 
-us_states = [
-    "",
-    "Alabama",
-    "Alaska",
-    "Arizona",
-    "Arkansas",
-    "California",
-    "Colorado",
-    "Connecticut",
-    "Delaware",
-    "District of Columbia",
-    "Florida",
-    "Georgia",
-    "Hawaii",
-    "Idaho",
-    "Illinois",
-    "Indiana",
-    "Iowa",
-    "Kansas",
-    "Kentucky",
-    "Louisiana",
-    "Maine",
-    "Maryland",
-    "Massachusetts",
-    "Michigan",
-    "Minnesota",
-    "Mississippi",
-    "Missouri",
-    "Montana",
-    "Nebraska",
-    "Nevada",
-    "New Hampshire",
-    "New Jersey",
-    "New Mexico",
-    "New York",
-    "North Carolina",
-    "North Dakota",
-    "Ohio",
-    "Oklahoma",
-    "Oregon",
-    "Pennsylvania",
-    "Rhode Island",
-    "South Carolina",
-    "South Dakota",
-    "Tennessee",
-    "Texas",
-    "Utah",
-    "Vermont",
-    "Virginia",
-    "Washington",
-    "West Virginia",
-    "Wisconsin",
-    "Wyoming",
-]
 
-def _format_city():
-    raw_city = st.session_state.get("city_input", "")
-    st.session_state["home_city"] = raw_city.strip().title()
-    st.session_state["city_input"] = st.session_state["home_city"]
+@st.cache_data
+def _get_us_states_and_cities():
+    gc = geonamescache.GeonamesCache(min_city_population=5000)
+    states = {v["name"]: k for k, v in gc.get_us_states().items()}
+    cities_by_state = {code: [] for code in states.values()}
+
+    for city in gc.get_cities().values():
+        if city["countrycode"] == "US" and city["admin1code"] in cities_by_state:
+            cities_by_state[city["admin1code"]].append((city["name"], city.get("population", 0)))
+
+    sorted_cities = {}
+    for code, items in cities_by_state.items():
+        items.sort(key=lambda x: x[1], reverse=True)
+        seen = set()
+        sorted_cities[code] = [name for name, _ in items if not (name in seen or seen.add(name))]
+
+    return dict(sorted(states.items())), sorted_cities
+
 
 def render_page2(reset_callback):
     render_header()
 
-    if "city_input" not in st.session_state:
-        st.session_state["city_input"] = st.session_state.get("home_city", "")
+    states_map, cities_by_state = _get_us_states_and_cities()
+    us_states = [""] + list(states_map.keys())
 
     st.markdown("<span style='color: #DC2626; font-weight: bold;'>* Required</span>", unsafe_allow_html=True)
 
-    # 1. Location
+    # 1. Location (State first so City auto-populates)
     st.subheader("1. Location")
-    col_city, col_state = st.columns(2)
-    with col_city:
-        st.markdown("City <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
-        st.text_input(
-            "City",
-            key="city_input",
-            placeholder="e.g. New York",
-            on_change=_format_city,
-            label_visibility="collapsed",
-        )
+    col_state, col_city = st.columns(2)
+
     with col_state:
         st.markdown("State <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
-        state_idx = us_states.index(st.session_state["home_state"]) if st.session_state["home_state"] in us_states else 0
+        current_state = st.session_state.get("home_state", "")
+        state_idx = us_states.index(current_state) if current_state in us_states else 0
         state = st.selectbox(
             "State",
             us_states,
@@ -94,8 +48,52 @@ def render_page2(reset_callback):
             label_visibility="collapsed",
         )
 
-    st.session_state["home_city"] = st.session_state.get("city_input", "").strip().title()
-    st.session_state["home_state"] = state
+    # Reset city if the user switches to a different state
+    if state != st.session_state.get("home_state", ""):
+        st.session_state["home_state"] = state
+        st.session_state["home_city"] = ""
+
+    with col_city:
+        st.markdown("City <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
+        if state:
+            state_code = states_map[state]
+            city_options = [""] + cities_by_state.get(state_code, []) + ["Other (type manually)"]
+            current_city = st.session_state.get("home_city", "")
+
+            if current_city in city_options:
+                city_idx = city_options.index(current_city)
+            elif current_city:
+                city_idx = city_options.index("Other (type manually)")
+            else:
+                city_idx = 0
+
+            selected_city = st.selectbox(
+                "City",
+                city_options,
+                index=city_idx,
+                label_visibility="collapsed",
+            )
+
+            if selected_city == "Other (type manually)":
+                manual_city = st.text_input(
+                    "Enter city name",
+                    value=current_city if current_city not in city_options else "",
+                    placeholder="e.g. Smallville",
+                    label_visibility="collapsed",
+                )
+                home_city = manual_city.strip().title()
+            else:
+                home_city = selected_city
+        else:
+            st.selectbox(
+                "City",
+                ["Select a state first..."],
+                disabled=True,
+                label_visibility="collapsed",
+            )
+            home_city = ""
+
+    st.session_state["home_city"] = home_city
 
     normalised_df = normalise_ledgers(st.session_state["raw_dfs"])
     min_dt = normalised_df["Date"].min().date()

@@ -365,7 +365,7 @@ def categorise_transactions(
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
             cat, subcat = _match_category(desc_lower, bank_cat_lower)
-            if cat == "Fees & Misc" and not is_recurring and distant_city_regex:
+            if (cat == "Fees & Misc" or cat != "Subscriptions & Installments") and not is_recurring and distant_city_regex:
                 if distant_city_regex.search(desc_lower):
                     cat, subcat = "Travel & Vacation", "Travel & Vacation"
 
