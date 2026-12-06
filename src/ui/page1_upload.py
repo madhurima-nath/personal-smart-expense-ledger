@@ -59,6 +59,18 @@ def _summarize_upload_dates(normalised_df):
     return min_dt, max_dt, num_months
 
 
+@st.cache_data
+def _get_demo_metadata():
+    demo_df, d_city, d_state, d_previews = load_demo_dataset()
+    filenames = (
+        list(d_previews.keys())
+        if d_previews
+        else sorted(demo_df["SourceFile"].dropna().unique().tolist())
+    )
+    _, _, d_months = _summarize_upload_dates(demo_df)
+    return d_city, d_state, filenames, d_months
+
+
 def render_page1(reset_callback):
     render_header(
         "Combine and analyse transactions across multiple credit and debit cards in one unified ledger."
@@ -72,30 +84,30 @@ def render_page1(reset_callback):
     )
 
     st.write("")
+    demo_city_preview, demo_state_preview, demo_filenames, demo_months = _get_demo_metadata()
     col_demo, col_setup = st.columns([1, 1], gap="large")
 
-    # Left: Balanced Sample Demo Preview
+    # Left: Balanced Sample Demo Preview (auto-filled from sample_data.py)
     with col_demo:
         with st.container(border=True):
             st.subheader("Explore Sample")
-            st.caption("Preview a pre-loaded 12-month multi-card ledger with one click.")
+            st.caption(f"Preview a pre-loaded {demo_months}-month multi-card ledger with one click.")
 
             d_state, d_city = st.columns(2)
             with d_state:
                 st.markdown("Home State")
-                st.selectbox("Demo State", ["New York"], disabled=True, label_visibility="collapsed")
+                st.selectbox("Demo State", [demo_state_preview], disabled=True, label_visibility="collapsed")
             with d_city:
                 st.markdown("Home City")
-                st.selectbox("Demo City", ["New York City"], disabled=True, label_visibility="collapsed")
+                st.selectbox("Demo City", [demo_city_preview], disabled=True, label_visibility="collapsed")
 
             st.write("")
-            st.markdown("Included Sample Card CSVs (3 files)")
+            st.markdown(f"Included Sample Card CSVs ({len(demo_filenames)} files)")
+            files_html = "<br>".join(f"📄 <strong>{fname}</strong>" for fname in demo_filenames)
             st.markdown(
-                """
-                <div style="border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px; padding: 0.55rem 0.85rem; font-size: 0.85rem; line-height: 1.55;">
-                    📄 <strong>Chase_Sapphire.csv</strong> &nbsp;·&nbsp; Dining, Travel & Shopping<br>
-                    📄 <strong>Amex_Blue_Cash.csv</strong> &nbsp;·&nbsp; Groceries, Transit & Subscriptions<br>
-                    📄 <strong>Apple_Card.csv</strong> &nbsp;·&nbsp; Everyday Retail & Utilities
+                f"""
+                <div style="border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px; padding: 0.55rem 0.85rem; font-size: 0.85rem; line-height: 1.65;">
+                    {files_html}
                 </div>
                 """,
                 unsafe_allow_html=True,
