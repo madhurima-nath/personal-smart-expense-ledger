@@ -1,8 +1,35 @@
+import json
 import math
+from pathlib import Path
 import re
-import geonamescache
 import pandas as pd
-from rapidfuzz import fuzz
+
+try:
+    from rapidfuzz import fuzz
+except ImportError:
+    from difflib import SequenceMatcher
+
+    class _FallbackFuzz:
+        @staticmethod
+        def partial_ratio(a: str, b: str) -> float:
+            if not a or not b:
+                return 0.0
+            short, long_s = (a, b) if len(a) <= len(b) else (b, a)
+            m = len(short)
+            best = 0.0
+            for i in range(len(long_s) - m + 1):
+                score = SequenceMatcher(None, short, long_s[i : i + m]).ratio() * 100
+                if score > best:
+                    best = score
+            return best
+
+        @staticmethod
+        def token_set_ratio(a: str, b: str) -> float:
+            t1 = " ".join(sorted(set(a.split())))
+            t2 = " ".join(sorted(set(b.split())))
+            return SequenceMatcher(None, t1, t2).ratio() * 100
+
+    fuzz = _FallbackFuzz()
 
 travel_merchants = [
     "delta air", "united air", "american air", "jetblue", "southwest",
@@ -15,9 +42,22 @@ travel_merchants = [
     "airport"
 ]
 
-_gc = geonamescache.GeonamesCache(min_city_population=5000)
-_all_cities = _gc.get_cities()
-_us_states_by_name = {v["name"].lower(): k for k, v in _gc.get_us_states().items()}
+def _load_geo_data():
+    data_dir = Path(__file__).resolve().parent.parent / "data"
+    cities_file = data_dir / "cities5000.json"
+    states_file = data_dir / "us_states.json"
+    if cities_file.exists() and states_file.exists():
+        return (
+            json.loads(cities_file.read_text(encoding="utf-8")),
+            json.loads(states_file.read_text(encoding="utf-8")),
+        )
+    import geonamescache
+    gc = geonamescache.GeonamesCache(min_city_population=5000)
+    return gc.get_cities(), gc.get_us_states()
+
+
+_all_cities, _raw_us_states = _load_geo_data()
+_us_states_by_name = {v["name"].lower(): k for k, v in _raw_us_states.items()}
 
 _city_aliases = {
     "nyc": "new york city",

@@ -16,10 +16,12 @@
     <script>
       stlite.mount(
         {
-          requirements: ["pandas", "plotly", "geonamescache"],
+          requirements: ["pandas", "plotly"],
           entrypoint: "app.py",
           files: {
             "app.py": { url: "./src/app.py" },
+            "data/cities5000.json": { url: "./src/data/cities5000.json" },
+            "data/us_states.json": { url: "./src/data/us_states.json" },
             "ui/__init__.py": "",
             "ui/components.py": { url: "./src/ui/components.py" },
             "ui/page1_upload.py": { url: "./src/ui/page1_upload.py" },
