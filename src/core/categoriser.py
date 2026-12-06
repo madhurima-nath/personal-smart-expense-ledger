@@ -116,7 +116,7 @@ def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: floa
         return None
 
     escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
-    return re.compile(r"\b(?:" + "|".join(escaped) + r")\b")
+    return re.compile(r"\b(?:" + "|".join(escaped) + r")(?=\b|\d)")
 
 bank_category_map = {
     "travel": ("Travel & Vacation", "Travel & Vacation"),
@@ -133,6 +133,7 @@ bank_category_map = {
     "gas": ("Transportation", "Car, Gas & Insurance"),
     "automotive": ("Transportation", "Car, Gas & Insurance"),
     "entertainment": ("Shopping", "Entertainment"),
+    "transportation": ("Transportation", "Public Transit"),
     "health": ("Shopping", "Health & Medical"),
     "medical": ("Shopping", "Health & Medical"),
     "pharmacy": ("Shopping", "Health & Medical"),
@@ -235,6 +236,60 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
 
 
 def _match_category(desc_lower: str, bank_cat_lower: str):
+    # 1. Check specific merchant overrides first (e.g., Rideshare vs. Public Transit vs. Subscriptions)
+    specific_overrides = [
+        ("Transportation", "Public Transit"),
+        ("Transportation", "Rideshare"),
+        ("Subscriptions & Installments", "Subscriptions & Memberships"),
+        ("Subscriptions & Installments", "Installments & Interest"),
+        ("Housing & Utilities", "Housing"),
+        ("Housing & Utilities", "Utilities"),
+    ]
+    for pair in specific_overrides:
+        if any(kw in desc_lower for kw in category_keywords[pair]):
+            return pair
+
+    # 2. Match card-supplied Category (exact substring first, then fuzzy match)
+    if bank_cat_lower:
+        for bank_kw, mapped_pair in bank_category_map.items():
+            if bank_kw in bank_cat_lower:
+                return mapped_pair
+
+        best_cat_score = 0
+        best_cat_pair = None
+        for bank_kw, mapped_pair in bank_category_map.items():
+            score = fuzz.token_set_ratio(bank_kw, bank_cat_lower)
+            if score > best_cat_score and score >= 80:
+                best_cat_score = score
+                best_cat_pair = mapped_pair
+        if best_cat_pair:
+            return best_cat_pair
+
+    # 3. Direct keyword match on merchant description
+    for (cat, subcat), keywords in category_keywords.items():
+        if any(kw in desc_lower for kw in keywords):
+            return cat, subcat
+
+    # 4. Fuzzy fallback on merchant description
+    best_score = 0
+    best_pair = None
+    for (cat, subcat), keywords in category_keywords.items():
+        for kw in keywords:
+            score = fuzz.partial_ratio(kw, desc_lower)
+            if score > best_score and score >= 88:
+                best_score = score
+                best_pair = (cat, subcat)
+    if best_pair:
+        return best_pair
+
+    # 5. Broad card category fallback ("Merchandise" / "Shopping" / "Other")
+    if bank_cat_lower:
+        for bank_kw, mapped_pair in broad_bank_categories.items():
+            if bank_kw in bank_cat_lower or fuzz.token_set_ratio(bank_kw, bank_cat_lower) >= 80:
+                return mapped_pair
+
+    return "Fees & Misc", "Fees & Misc"
+
     specific_overrides = [
         ("Transportation", "Public Transit"),
         ("Transportation", "Rideshare"),
