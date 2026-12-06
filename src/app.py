@@ -1,7 +1,7 @@
 import streamlit as st
 
 from ui.page1_upload import render_page1
-from ui.page3_ledger import render_page3
+from ui.page2_ledger import render_page2
 
 st.set_page_config(
     page_title="Personal Smart Expense Ledger",
@@ -30,6 +30,10 @@ st.markdown(
         [data-testid="stMetricLabel"] {
             font-size: 0.95rem;
             font-weight: 500;
+        }
+        [data-testid="stFileUploaderDropzone"] {
+            padding: 0.45rem 0.75rem !important;
+            min-height: unset !important;
         }
         [data-testid="stFileUploaderDropzoneInstructions"] span,
         [data-testid="stFileUploaderDropzoneInstructions"] small {
@@ -77,4 +81,4 @@ init_session()
 if st.session_state["page"] == 1:
     render_page1(reset_callback=reset_session)
 else:
-    render_page3(reset_callback=reset_session)
+    render_page2(reset_callback=reset_session)

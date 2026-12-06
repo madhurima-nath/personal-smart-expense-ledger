@@ -72,14 +72,35 @@ def render_page1(reset_callback):
     )
 
     st.write("")
-    
-    col_demo, col_setup = st.columns([1, 1.6], gap="large")
+    col_demo, col_setup = st.columns([1, 1], gap="large")
 
-    # Left: One-click Sample Demo
+    # Left: Balanced Sample Demo Preview
     with col_demo:
-        with st.container(border=True, height=380):
+        with st.container(border=True):
             st.subheader("Explore Sample")
-            st.write("View a pre-loaded multi-card expense ledger immediately.")
+            st.caption("Preview a pre-loaded 12-month multi-card ledger with one click.")
+
+            d_state, d_city = st.columns(2)
+            with d_state:
+                st.markdown("Home State")
+                st.selectbox("Demo State", ["New York"], disabled=True, label_visibility="collapsed")
+            with d_city:
+                st.markdown("Home City")
+                st.selectbox("Demo City", ["New York City"], disabled=True, label_visibility="collapsed")
+
+            st.write("")
+            st.markdown("Included Sample Card CSVs (3 files)")
+            st.markdown(
+                """
+                <div style="border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px; padding: 0.55rem 0.85rem; font-size: 0.85rem; line-height: 1.55;">
+                    📄 <strong>Chase_Sapphire.csv</strong> &nbsp;·&nbsp; Dining, Travel & Shopping<br>
+                    📄 <strong>Amex_Blue_Cash.csv</strong> &nbsp;·&nbsp; Groceries, Transit & Subscriptions<br>
+                    📄 <strong>Apple_Card.csv</strong> &nbsp;·&nbsp; Everyday Retail & Utilities
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
             st.write("")
             if st.button("Demo Expense Ledger", width="stretch"):
                 demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
@@ -93,7 +114,7 @@ def render_page1(reset_callback):
 
     # Right: Combined Location + CSV Upload
     with col_setup:
-        with st.container(border=True, height=380):
+        with st.container(border=True):
             hdr_left, hdr_right = st.columns([3, 1])
             with hdr_left:
                 st.subheader("Build Your Ledger")
@@ -102,8 +123,8 @@ def render_page1(reset_callback):
                     "<div style='text-align: right; padding-top: 0.6rem; color: #EF4444; font-size: 0.85rem; font-weight: 600;'>* Required</div>",
                     unsafe_allow_html=True,
                 )
+            st.caption("Select your home location and upload your card CSV exports.")
 
-            # 1. Home Location (State -> City)
             states_map, cities_by_state = _get_us_states_and_cities()
             us_states = [""] + list(states_map.keys())
 
@@ -166,8 +187,6 @@ def render_page1(reset_callback):
             st.session_state["home_city"] = home_city
 
             st.write("")
-
-            # 2. CSV Upload
             st.markdown(
                 "Card Transactions CSV(s) <span style='color: #DC2626;'>*</span> "
                 "<span style='color: #64748B; font-size: 0.85rem;'>(up to 12 months)</span>",
