@@ -31,8 +31,15 @@ def render_page3(reset_callback):
 
     metrics = compute_dashboard_metrics(df)
 
-    st.title("Personal Smart Expense Ledger")
-    st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} Months")
+    col_title, col_home = st.columns([5, 1])
+    with col_title:
+        st.title("Personal Smart Expense Ledger")
+        st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} Months")
+    with col_home:
+        st.write("")
+        if st.button("🏠 Home", width="stretch"):
+            reset_callback()
+            st.rerun()
 
     if st.session_state.get("is_demo") and st.session_state.get("demo_previews"):
         with st.expander("Demo Input Files"):
@@ -51,7 +58,7 @@ def render_page3(reset_callback):
             st.metric("Total Net Spend", f"${metrics['total_net_spend']:,.0f}")
     with r1_c2:
         with st.container(border=True):
-            st.metric("Monthly Routine Average", f"${metrics['monthly_routine_avg']:,.0f}")
+            st.metric("Core Monthly Avg", f"${metrics['monthly_routine_avg']:,.0f}")
     with r1_c3:
         with st.container(border=True):
             st.metric("Travel & Trips", f"${metrics['travel_total']:,.0f}")
