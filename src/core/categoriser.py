@@ -46,18 +46,21 @@ def _load_geo_data():
     data_dir = Path(__file__).resolve().parent.parent / "data"
     cities_file = data_dir / "cities5000.json"
     states_file = data_dir / "us_states.json"
+    countries_file = data_dir / "countries.json"
     if cities_file.exists() and states_file.exists():
-        return (
-            json.loads(cities_file.read_text(encoding="utf-8")),
-            json.loads(states_file.read_text(encoding="utf-8")),
-        )
+        cities = json.loads(cities_file.read_text(encoding="utf-8"))
+        states = json.loads(states_file.read_text(encoding="utf-8"))
+        countries = json.loads(countries_file.read_text(encoding="utf-8")) if countries_file.exists() else {}
+        return cities, states, countries
     import geonamescache
     gc = geonamescache.GeonamesCache(min_city_population=5000)
-    return gc.get_cities(), gc.get_us_states()
+    return gc.get_cities(), gc.get_us_states(), gc.get_countries()
 
 
-_all_cities, _raw_us_states = _load_geo_data()
+_all_cities, _raw_us_states, _raw_countries = _load_geo_data()
 _us_states_by_name = {v["name"].lower(): k for k, v in _raw_us_states.items()}
+_countries_by_name = {v["name"].lower(): k for k, v in _raw_countries.items()}
+
 
 _city_aliases = {
     "nyc": "new york city",
@@ -88,64 +91,68 @@ def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
     return 2 * r_miles * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
-
-def _find_home_coords(home_city: str, home_state: str):
-    """Finds (latitude, longitude, state_code) for home_city + home_state."""
+def _find_home_coords(home_city: str, home_state: str, home_country: str = "United States"):
+    """Finds (latitude, longitude, country_code, state_code) for any global city."""
     raw_city = home_city.strip().lower()
     city_l = _city_aliases.get(raw_city, raw_city)
 
-    state_input = home_state.strip().lower()
-    if len(state_input) == 2 and state_input.upper() in _us_states_by_name.values():
-        state_code = state_input.upper()
+    country_input = home_country.strip().lower()
+    if len(country_input) == 2 and country_input.upper() in _raw_countries:
+        country_code = country_input.upper()
     else:
-        state_code = _us_states_by_name.get(state_input, "")
+        country_code = _countries_by_name.get(country_input, "US")
 
-    exact_matches = [
+    state_code = ""
+    if country_code == "US" and home_state:
+        state_input = home_state.strip().lower()
+        if len(state_input) == 2 and state_input.upper() in _us_states_by_name.values():
+            state_code = state_input.upper()
+        else:
+            state_code = _us_states_by_name.get(state_input, "")
+
+    candidates = [
         c for c in _all_cities.values()
-        if c["countrycode"] == "US"
-        and c["admin1code"] == state_code
+        if c["countrycode"] == country_code
+        and (not state_code or c["admin1code"] == state_code)
         and c["name"].strip().lower() == city_l
     ]
-    if exact_matches:
-        best = max(exact_matches, key=lambda c: c.get("population", 0))
-        return best["latitude"], best["longitude"], state_code
+    if candidates:
+        best = max(candidates, key=lambda c: c.get("population", 0))
+        return best["latitude"], best["longitude"], country_code, state_code
 
-    state_cities = [
-        c for c in _all_cities.values()
-        if c["countrycode"] == "US" and c["admin1code"] == state_code
-    ]
-    if state_cities:
-        best = max(state_cities, key=lambda c: c.get("population", 0))
-        return best["latitude"], best["longitude"], state_code
+    country_cities = [c for c in _all_cities.values() if c["countrycode"] == country_code]
+    if country_cities:
+        best = max(country_cities, key=lambda c: c.get("population", 0))
+        return best["latitude"], best["longitude"], country_code, state_code
 
     return None
 
 
-def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: float = 100.0):
-    """Builds a compiled regex matching major US cities (pop >= 25k) at least `min_miles` from home."""
-    coords = _find_home_coords(home_city, home_state)
+def _build_distant_city_pattern(home_city: str, home_state: str, home_country: str = "United States", min_miles: float = 100.0):
+    """Matches major cities (pop >= 25k) in the user's country at least `min_miles` from home."""
+    coords = _find_home_coords(home_city, home_state, home_country)
     if not coords:
         return None
 
-    home_lat, home_lon, home_state_code = coords
+    home_lat, home_lon, country_code, home_state_code = coords
     raw_city = home_city.strip().lower()
     home_city_l = _city_aliases.get(raw_city, raw_city)
     distant_names = set()
 
-    excluded_states = {home_state_code}
-    if home_state_code in {"NY", "NJ"}:
+    excluded_states = {home_state_code} if home_state_code else set()
+    if country_code == "US" and home_state_code in {"NY", "NJ"}:
         excluded_states.update({"NY", "NJ"})
 
     for c in _all_cities.values():
-        if c["countrycode"] != "US":
+        if c["countrycode"] != country_code:
             continue
         if c.get("population", 0) < 25000:
             continue
-        if c["admin1code"] in excluded_states:
+        if country_code == "US" and c["admin1code"] in excluded_states:
             continue
 
         name_l = c["name"].strip().lower()
-        if len(name_l) < 6 or name_l == home_city_l or name_l in _nyc_metro_exclusions:
+        if len(name_l) < 6 or name_l == home_city_l or (country_code == "US" and name_l in _nyc_metro_exclusions):
             continue
 
         dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
@@ -157,6 +164,7 @@ def _build_distant_city_pattern(home_city: str, home_state: str, min_miles: floa
 
     escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
     return re.compile(r"\b(?:" + "|".join(escaped) + r")(?=\b|\d)")
+
 
 bank_category_map = {
     "travel": ("Travel & Vacation", "Travel & Vacation"),
@@ -374,12 +382,13 @@ def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
     home_state: str,
+    home_country: str = "United States",
 ) -> pd.DataFrame:
     """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Card Category -> Keywords."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
-    distant_city_regex = _build_distant_city_pattern(home_city, home_state, min_miles=100.0)
+    distant_city_regex = _build_distant_city_pattern(home_city, home_state, home_country=home_country, min_miles=100.0)
 
     categories = []
     subcategories = []

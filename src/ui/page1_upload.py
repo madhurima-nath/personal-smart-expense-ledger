@@ -8,36 +8,91 @@ from core.sample_data import load_demo_dataset
 from core.validator import validate_uploaded_files
 from ui.components import render_floating_error, render_footer, render_header
 
+_currency_symbols = {
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "INR": "₹",
+    "JPY": "¥",
+    "CNY": "¥",
+    "CAD": "CA$",
+    "AUD": "A$",
+    "SGD": "S$",
+    "NZD": "NZ$",
+    "HKD": "HK$",
+    "KRW": "₩",
+    "BRL": "R$",
+    "MXN": "MX$",
+    "CHF": "CHF ",
+    "SEK": "SEK ",
+    "NOK": "NOK ",
+    "DKK": "DKK ",
+}
+
+
+def _resolve_currency_symbol(currency_code: str) -> str:
+    code = (currency_code or "USD").strip().upper()
+    return _currency_symbols.get(code, f"{code} ")
+
 
 @st.cache_data
-def _get_us_states_and_cities():
+def _get_geo_lookups():
     data_dir = Path(__file__).resolve().parent.parent / "data"
     cities_file = data_dir / "cities5000.json"
     states_file = data_dir / "us_states.json"
+    countries_file = data_dir / "countries.json"
 
     if cities_file.exists() and states_file.exists():
         raw_cities = json.loads(cities_file.read_text(encoding="utf-8"))
         raw_states = json.loads(states_file.read_text(encoding="utf-8"))
+        raw_countries = json.loads(countries_file.read_text(encoding="utf-8")) if countries_file.exists() else {}
     else:
         import geonamescache
         gc = geonamescache.GeonamesCache(min_city_population=5000)
         raw_cities = gc.get_cities()
         raw_states = gc.get_us_states()
+        raw_countries = gc.get_countries()
 
-    states = {v["name"]: k for k, v in raw_states.items()}
-    cities_by_state = {code: [] for code in states.values()}
+    countries_map = {}
+    country_currency_map = {}
+    for code, info in raw_countries.items():
+        name = info.get("name", "").strip()
+        if name:
+            countries_map[name] = code
+            country_currency_map[name] = info.get("currencycode", "USD")
+
+    us_states_map = {v["name"]: k for k, v in raw_states.items()}
+    us_cities_by_state = {code: [] for code in us_states_map.values()}
+    cities_by_country = {code: [] for code in countries_map.values()}
 
     for city in raw_cities.values():
-        if city["countrycode"] == "US" and city["admin1code"] in cities_by_state:
-            cities_by_state[city["admin1code"]].append((city["name"], city.get("population", 0)))
+        cc = city.get("countrycode", "")
+        pop = city.get("population", 0)
+        cname = city.get("name", "")
+        if cc in cities_by_country:
+            cities_by_country[cc].append((cname, pop))
+        if cc == "US" and city.get("admin1code") in us_cities_by_state:
+            us_cities_by_state[city["admin1code"]].append((cname, pop))
 
-    sorted_cities = {}
-    for code, items in cities_by_state.items():
+    def _dedup_sort(items):
         items.sort(key=lambda x: x[1], reverse=True)
         seen = set()
-        sorted_cities[code] = [name for name, _ in items if not (name in seen or seen.add(name))]
+        return [name for name, _ in items if not (name in seen or seen.add(name))]
 
-    return dict(sorted(states.items())), sorted_cities
+    sorted_us_cities = {k: _dedup_sort(v) for k, v in us_cities_by_state.items()}
+    sorted_country_cities = {k: _dedup_sort(v) for k, v in cities_by_country.items()}
+
+    other_countries = sorted([c for c in countries_map.keys() if c != "United States"])
+    ordered_countries = ["United States"] + other_countries if "United States" in countries_map else other_countries
+
+    return (
+        ordered_countries,
+        countries_map,
+        country_currency_map,
+        dict(sorted(us_states_map.items())),
+        sorted_us_cities,
+        sorted_country_cities,
+    )
 
 
 def _summarize_upload_dates(normalised_df):
@@ -87,18 +142,21 @@ def render_page1(reset_callback):
     demo_city_preview, demo_state_preview, demo_filenames, demo_months = _get_demo_metadata()
     col_demo, col_setup = st.columns([1, 1], gap="large")
 
-    # Left: Balanced Sample Demo Preview (auto-filled from sample_data.py)
+    # Left: Balanced Sample Demo Preview
     with col_demo:
         with st.container(border=True):
             st.subheader("Explore Sample")
             st.caption(f"Preview a pre-loaded {demo_months}-month multi-card ledger with one click.")
 
-            d_state, d_city = st.columns(2)
+            d_country, d_state, d_city = st.columns(3)
+            with d_country:
+                st.markdown("Country")
+                st.selectbox("Demo Country", ["United States"], disabled=True, label_visibility="collapsed")
             with d_state:
-                st.markdown("Home State")
+                st.markdown("State")
                 st.selectbox("Demo State", [demo_state_preview], disabled=True, label_visibility="collapsed")
             with d_city:
-                st.markdown("Home City")
+                st.markdown("City")
                 st.selectbox("Demo City", [demo_city_preview], disabled=True, label_visibility="collapsed")
 
             st.write("")
@@ -118,8 +176,10 @@ def render_page1(reset_callback):
                 demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
                 st.session_state["is_demo"] = True
                 st.session_state["ledger_df"] = demo_df
+                st.session_state["home_country"] = "United States"
                 st.session_state["home_city"] = demo_city
                 st.session_state["home_state"] = demo_state
+                st.session_state["currency_symbol"] = "$"
                 st.session_state["demo_previews"] = demo_previews
                 st.session_state["page"] = 3
                 st.rerun()
@@ -137,30 +197,80 @@ def render_page1(reset_callback):
                 )
             st.caption("Select your home location and upload your card CSV exports.")
 
-            states_map, cities_by_state = _get_us_states_and_cities()
-            us_states = [""] + list(states_map.keys())
+            (
+                ordered_countries,
+                countries_map,
+                country_currency_map,
+                us_states_map,
+                sorted_us_cities,
+                sorted_country_cities,
+            ) = _get_geo_lookups()
+            current_country = st.session_state.get("home_country") or "United States"
+            country_idx = ordered_countries.index(current_country) if current_country in ordered_countries else 0
 
-            c_state, c_city = st.columns(2)
-            with c_state:
-                st.markdown("Home State <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
-                current_state = st.session_state.get("home_state", "")
-                state_idx = us_states.index(current_state) if current_state in us_states else 0
-                state = st.selectbox(
-                    "State",
-                    us_states,
-                    index=state_idx,
+            is_us = current_country == "United States"
+            if is_us:
+                c_country, c_state, c_city = st.columns([1.1, 1, 1.1])
+            else:
+                c_country, c_city = st.columns([1, 1.2])
+                c_state = None
+
+            with c_country:
+                st.markdown("Country <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
+                country = st.selectbox(
+                    "Country",
+                    ordered_countries,
+                    index=country_idx,
                     label_visibility="collapsed",
                 )
 
-            if state != st.session_state.get("home_state", ""):
-                st.session_state["home_state"] = state
+            if country != st.session_state.get("home_country", "United States"):
+                st.session_state["home_country"] = country
+                st.session_state["home_state"] = ""
                 st.session_state["home_city"] = ""
+                st.rerun()
+
+            st.session_state["home_country"] = country
+            country_code = countries_map.get(country, "US")
+            is_us = country_code == "US"
+
+            if is_us and c_state is not None:
+                us_states = [""] + list(us_states_map.keys())
+                with c_state:
+                    st.markdown("State <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
+                    current_state = st.session_state.get("home_state", "")
+                    state_idx = us_states.index(current_state) if current_state in us_states else 0
+                    state = st.selectbox(
+                        "State",
+                        us_states,
+                        index=state_idx,
+                        label_visibility="collapsed",
+                    )
+
+                if state != st.session_state.get("home_state", ""):
+                    st.session_state["home_state"] = state
+                    st.session_state["home_city"] = ""
+            else:
+                state = ""
+                st.session_state["home_state"] = ""
 
             with c_city:
-                st.markdown("Home City <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
-                if state:
-                    state_code = states_map[state]
-                    city_options = [""] + cities_by_state.get(state_code, []) + ["Other (type manually)"]
+                st.markdown("City <span style='color: #DC2626;'>*</span>", unsafe_allow_html=True)
+                if is_us and not state:
+                    st.selectbox(
+                        "City",
+                        ["Select state first..."],
+                        disabled=True,
+                        label_visibility="collapsed",
+                    )
+                    home_city = ""
+                else:
+                    raw_city_list = (
+                        sorted_us_cities.get(us_states_map[state], [])
+                        if is_us
+                        else sorted_country_cities.get(country_code, [])
+                    )
+                    city_options = [""] + raw_city_list + ["Other (type manually)"]
                     current_city = st.session_state.get("home_city", "")
 
                     if current_city in city_options:
@@ -181,20 +291,12 @@ def render_page1(reset_callback):
                         manual_city = st.text_input(
                             "Enter city name",
                             value=current_city if current_city not in city_options else "",
-                            placeholder="e.g. Smallville",
+                            placeholder="Enter city name",
                             label_visibility="collapsed",
                         )
                         home_city = manual_city.strip().title()
                     else:
                         home_city = selected_city
-                else:
-                    st.selectbox(
-                        "City",
-                        ["Select a state first..."],
-                        disabled=True,
-                        label_visibility="collapsed",
-                    )
-                    home_city = ""
 
             st.session_state["home_city"] = home_city
 
@@ -215,7 +317,7 @@ def render_page1(reset_callback):
 
             valid_normalised_df = None
             if uploaded_files:
-                is_valid, result = validate_uploaded_files(uploaded_files)
+                is_valid, result = validate_uploaded_files(uploaded_files, dayfirst=(not is_us))
                 if not is_valid:
                     st.session_state["raw_dfs"] = []
                     st.session_state["file_count"] = 0
@@ -229,10 +331,19 @@ def render_page1(reset_callback):
                     st.session_state["raw_dfs"] = result
                     st.session_state["file_count"] = len(uploaded_files)
 
+                    csv_currencies = [
+                        df_part["DetectedCurrency"].iloc[0]
+                        for df_part in result
+                        if "DetectedCurrency" in df_part.columns and df_part["DetectedCurrency"].iloc[0]
+                    ]
+                    resolved_code = csv_currencies[0] if csv_currencies else country_currency_map.get(country, "USD")
+                    sym = _resolve_currency_symbol(resolved_code)
+                    st.session_state["currency_symbol"] = sym
+
                     valid_normalised_df = normalise_ledgers(result)
                     min_dt, max_dt, num_months = _summarize_upload_dates(valid_normalised_df)
                     st.caption(
-                        f"✅ **{len(uploaded_files)} file(s) ready** · "
+                        f"✅ **{len(uploaded_files)} file(s) ready** · Currency: **{resolved_code} ({sym.strip()})** · "
                         f"{min_dt.strftime('%d %b %Y')} to {max_dt.strftime('%d %b %Y')} ({num_months} months)"
                     )
             else:
@@ -246,16 +357,14 @@ def render_page1(reset_callback):
                     reset_callback()
                     st.rerun()
             with btn_col2:
-                ready = (
-                    bool(st.session_state["home_city"])
-                    and bool(st.session_state["home_state"])
-                    and valid_normalised_df is not None
-                )
+                location_ready = bool(st.session_state["home_city"]) and (not is_us or bool(st.session_state["home_state"]))
+                ready = location_ready and valid_normalised_df is not None
                 if st.button("Generate Ledger", type="primary", disabled=not ready, width="stretch"):
                     categorised_df = categorise_transactions(
                         valid_normalised_df,
                         home_city=st.session_state["home_city"],
                         home_state=st.session_state["home_state"],
+                        home_country=st.session_state["home_country"],
                     )
                     st.session_state["ledger_df"] = categorised_df
                     st.session_state["page"] = 3
