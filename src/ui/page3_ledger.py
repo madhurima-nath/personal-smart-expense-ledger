@@ -274,9 +274,8 @@ def render_page3(reset_callback):
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
                             sc2.markdown(f"**${_clean_zero(sub_sum):,.2f}**")
                             st.dataframe(_format_txn_table(sub_group, source_color_map), hide_index=True, width="stretch")
-
                     else:
-                        st.dataframe(_format_txn_table(sub_group, source_color_map), hide_index=True, width="stretch")
+                        st.dataframe(_format_txn_table(cat_txns, source_color_map), hide_index=True, width="stretch")
 
 
     st.write("")
