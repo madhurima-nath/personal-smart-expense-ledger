@@ -15,6 +15,7 @@ st.markdown(
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         header {visibility: hidden;}
+        iframe[height="1"] {display: none !important;}
         [data-testid="stHeaderActionElements"] {display: none !important;}
         .block-container {
             padding-top: 1.5rem;
@@ -101,7 +102,7 @@ def send_umami_event(event_name: str, count_pageview: bool = False):
             document.head.appendChild(s);
         </script>
         """,
-        height=0,
+        height=1,
     )
 
 
