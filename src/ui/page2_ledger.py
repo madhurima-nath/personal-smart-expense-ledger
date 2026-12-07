@@ -1,4 +1,5 @@
 import colorsys
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -55,29 +56,98 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
 
 
 def render_page2(reset_callback):
-    df = st.session_state.get("ledger_df")
-    if df is None or df.empty:
+    raw_df = st.session_state.get("ledger_df")
+    if raw_df is None or raw_df.empty:
         reset_callback()
         st.rerun()
         return
 
+    full_df = raw_df.copy()
+    full_df["Date"] = pd.to_datetime(full_df["Date"], format="mixed")
+
+    min_date = full_df["Date"].min().date()
+    max_date = full_df["Date"].max().date()
+
+    # Initialize or clamp applied & pending dates strictly within the uploaded file window
+    for key, default_val in [
+        ("p2_applied_start", min_date),
+        ("p2_applied_end", max_date),
+        ("p2_input_start", min_date),
+        ("p2_input_end", max_date),
+    ]:
+        if key not in st.session_state or st.session_state[key] < min_date or st.session_state[key] > max_date:
+            st.session_state[key] = default_val
+
+    # Ensure pending 'To' date can never sit before 'From' date
+    if st.session_state["p2_input_end"] < st.session_state["p2_input_start"]:
+        st.session_state["p2_input_end"] = st.session_state["p2_input_start"]
+
+    def _reset_dates():
+        st.session_state["p2_input_start"] = min_date
+        st.session_state["p2_input_end"] = max_date
+        st.session_state["p2_applied_start"] = min_date
+        st.session_state["p2_applied_end"] = max_date
+
+    applied_start = st.session_state["p2_applied_start"]
+    applied_end = st.session_state["p2_applied_end"]
+
+    mask = (full_df["Date"].dt.date >= applied_start) & (full_df["Date"].dt.date <= applied_end)
+    df = full_df[mask].copy()
+
     metrics = compute_dashboard_metrics(df)
     sym = st.session_state.get("currency_symbol", "$")
     source_color_map = (
-        _build_source_color_map(df["SourceFile"].dropna().astype(str).str.strip().unique())
-        if "SourceFile" in df.columns
+        _build_source_color_map(full_df["SourceFile"].dropna().astype(str).str.strip().unique())
+        if "SourceFile" in full_df.columns
         else {}
     )
 
     col_title, col_home = st.columns([5, 1])
     with col_title:
         st.title("Personal Smart Expense Ledger")
-        st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} Months")
+        month_word = "Month" if metrics["num_months"] == 1 else "Months"
+        st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} {month_word}")
     with col_home:
         st.write("")
-        if st.button("🏠 Home", width="stretch"):
+        if st.button("🏠 Home", use_container_width=True):
             reset_callback()
             st.rerun()
+
+    # Date Range Filter Bar (bounded strictly to uploaded files' min_date..max_date)
+    days_span = (applied_end - applied_start).days + 1
+    day_word = "day" if days_span == 1 else "days"
+    m_word = "month" if metrics["num_months"] == 1 else "months"
+
+    with st.container(border=True):
+        f_info, f_from, f_to, f_apply, f_reset = st.columns([2.2, 1.5, 1.5, 0.9, 0.9], vertical_alignment="bottom")
+        with f_info:
+            st.markdown("**Filter Date Range**")
+            st.caption(f"Showing {days_span} {day_word} ({metrics['num_months']} {m_word}) · Format: YYYY/MM/DD")
+        with f_from:
+            pending_start = st.date_input(
+                "From",
+                min_value=min_date,
+                max_value=max_date,
+                format="YYYY/MM/DD",
+                key="p2_input_start",
+            )
+        with f_to:
+            pending_end = st.date_input(
+                "To",
+                min_value=pending_start,
+                max_value=max_date,
+                format="YYYY/MM/DD",
+                key="p2_input_end",
+            )
+        with f_apply:
+            has_unapplied = (pending_start != applied_start) or (pending_end != applied_end)
+            if st.button("Apply", type="primary", disabled=not has_unapplied, use_container_width=True):
+                st.session_state["p2_applied_start"] = pending_start
+                st.session_state["p2_applied_end"] = pending_end
+                st.rerun()
+        with f_reset:
+            is_filtered = (applied_start != min_date) or (applied_end != max_date) or has_unapplied
+            st.button("Reset", on_click=_reset_dates, disabled=not is_filtered, use_container_width=True)
 
     if st.session_state.get("is_demo") and st.session_state.get("demo_previews"):
         with st.expander("Demo Input Files"):
@@ -85,10 +155,14 @@ def render_page2(reset_callback):
             for idx, (label, preview_df) in enumerate(st.session_state["demo_previews"].items()):
                 with cols[idx]:
                     st.markdown(f"**{label}**")
-                    st.dataframe(preview_df, hide_index=True, width="stretch")
+                    st.dataframe(preview_df, hide_index=True, use_container_width=True)
+
+    if df.empty:
+        st.info("No transactions found in the selected date range. Adjust the dates and click **Apply**, or click **Reset**.")
+        render_footer()
+        return
 
     st.write("")
-
 
     # 1. Top KPI Strip - Row 1: Overall Totals
     r1_c1, r1_c2, r1_c3 = st.columns(3, gap="large")
@@ -125,6 +199,7 @@ def render_page2(reset_callback):
         st.subheader("Monthly Net Spend")
         monthly_df = metrics["monthly_df"]
         max_y = monthly_df["Amount"].max() if not monthly_df.empty else 1000
+        max_y = max(max_y, 10)
 
         fig_bar = px.bar(
             monthly_df,
@@ -159,10 +234,9 @@ def render_page2(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar)
+        st.plotly_chart(fig_bar, use_container_width=True)
 
     st.write("")
-
 
     # 3. Spend Composition Side-by-Side (Category Share Doughnut + Fixed vs. Variable Spend)
     col_pie, col_split = st.columns([1, 1], gap="large")
@@ -195,7 +269,7 @@ def render_page2(reset_callback):
                 height=320,
                 margin=dict(l=10, r=10, t=10, b=40),
             )
-            st.plotly_chart(fig_donut)
+            st.plotly_chart(fig_donut, use_container_width=True)
 
     with col_split:
         with st.container(border=True, height=410):
@@ -276,14 +350,14 @@ def render_page2(reset_callback):
                             sc1, sc2 = st.columns([5, 2])
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
                             sc2.markdown(f"**{sym}{_clean_zero(sub_sum):,.2f}**")
-                            st.dataframe(_format_txn_table(sub_group, source_color_map, sym=sym), hide_index=True, width="stretch")
+                            st.dataframe(_format_txn_table(sub_group, source_color_map, sym=sym), hide_index=True, use_container_width=True)
                     else:
-                        st.dataframe(_format_txn_table(cat_txns, source_color_map, sym=sym), hide_index=True, width="stretch")
+                        st.dataframe(_format_txn_table(cat_txns, source_color_map, sym=sym), hide_index=True, use_container_width=True)
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
     with col_btn:
-        if st.button("Start Over", width="stretch"):
+        if st.button("Start Over", use_container_width=True):
             reset_callback()
             st.rerun()
 
