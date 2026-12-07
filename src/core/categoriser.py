@@ -281,14 +281,42 @@ fixed_subcategories = {
     "installments & interest",
 }
 
-
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
-    """Identifies merchants appearing across multiple months with consistent charges."""
-    temp = df.copy()
+    """Identifies merchants billed once per month (~25-35d) or once per year (~350-380d) at consistent amounts."""
+    temp = df[df["Amount"] > 0].copy()
     temp["Month"] = temp["Date"].dt.to_period("M")
     temp["CleanMerch"] = temp["Description"].str.lower().str.replace(r"\d+", "", regex=True).str.strip()
-    counts = temp.groupby("CleanMerch")["Month"].nunique()
-    return set(counts[counts >= 2].index)
+
+    street_re = re.compile(
+        r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b"
+    )
+
+    recurring = set()
+    for merch, grp in temp.groupby("CleanMerch"):
+        if len(grp) < 2:
+            continue
+        # Exclude brick-and-mortar store locations with street addresses
+        if grp["Description"].str.lower().str.contains(street_re, regex=True).any():
+            continue
+
+        # Must have consistent dollar amounts
+        amounts = grp["Amount"].astype(float)
+        med = amounts.median()
+        if med <= 0 or (amounts.max() - amounts.min()) > max(2.0, med * 0.10):
+            continue
+
+        # Check billing intervals (days between sorted charges)
+        dates = grp["Date"].sort_values()
+        gaps = dates.diff().dt.days.dropna()
+        med_gap = gaps.median()
+
+        is_monthly = (grp["Month"].nunique() == len(grp)) and (25 <= med_gap <= 35)
+        is_yearly = (350 <= med_gap <= 380)
+
+        if is_monthly or is_yearly:
+            recurring.add(merch)
+
+    return recurring
 
 
 def _match_bank_category(bank_cat_lower: str):
@@ -311,7 +339,6 @@ def _match_bank_category(bank_cat_lower: str):
 
 
 def _match_category(desc_lower: str, bank_cat_lower: str):
-    # 1. Explicit structural overrides that banks often lump into generic categories
     structural_overrides = [
         ("Transportation", "Public Transit"),
         ("Transportation", "Rideshare"),
@@ -324,17 +351,14 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
         if any(kw in desc_lower for kw in category_keywords[pair]):
             return pair, False
 
-    # 2. Bank-supplied category takes top precedence (exact + fuzzy)
     bank_match = _match_bank_category(bank_cat_lower)
     if bank_match:
         return bank_match, True
 
-    # 3. Direct keyword match on description (when bank category is missing or vague)
     for (cat, subcat), keywords in category_keywords.items():
         if any(kw in desc_lower for kw in keywords):
             return (cat, subcat), False
 
-    # 4. Fuzzy fallback on description (high threshold to prevent false positives)
     best_score = 0
     best_pair = None
     for (cat, subcat), keywords in category_keywords.items():
@@ -348,7 +372,6 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
     if best_pair:
         return best_pair, False
 
-    # 5. Vague bank category fallback ("Other" / "General" / "Miscellaneous")
     if bank_cat_lower:
         for bank_kw, mapped_pair in vague_bank_categories.items():
             if bank_kw in bank_cat_lower or fuzz.token_set_ratio(bank_kw, bank_cat_lower) >= 85:
@@ -394,12 +417,10 @@ def categorise_transactions(
         else:
             (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
 
-            # If bank category was vague ("Other"/"Others"/"Misc"/blank) and merchant recurs across months, classify as Subscription
             is_vague_bank = (not bank_cat_lower) or any(v in bank_cat_lower for v in vague_bank_categories)
             if is_recurring and not is_refund and is_vague_bank and cat in {"Shopping", "Fees & Misc"}:
                 cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-            # Never trigger distant-city travel detection on refunds/returns
             if not is_refund and not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
                 desc_no_streets = re.sub(
                     r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b",
@@ -418,7 +439,6 @@ def categorise_transactions(
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
 
-    # Second pass: match any (RETURN) / REFUND row to the original purchase's category if it fell into Fees & Misc
     def _base_merchant(desc: str) -> str:
         s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", str(desc).lower())
         s = re.sub(r"\b(?:return|refund|reversal)\b", "", s)
