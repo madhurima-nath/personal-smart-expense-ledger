@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 
 from ui.page1_upload import render_page1
 from ui.page2_ledger import render_page2
@@ -77,6 +78,18 @@ def reset_session():
 
 
 init_session()
+
+if "umami_tracked" not in st.session_state:
+    st.session_state["umami_tracked"] = True
+    components.html(
+        """
+        <script defer src="https://cloud.umami.is/script.js"
+                data-website-id="e0004fad-b92d-44a8-ab73-9c4a0a096be5"
+                data-tag="expense-ledger"></script>
+        """,
+        height=0,
+    )
+
 
 if st.session_state["page"] == 1:
     render_page1(reset_callback=reset_session)
