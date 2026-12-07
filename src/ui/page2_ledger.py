@@ -272,7 +272,7 @@ def render_page2(reset_callback):
                 tickformat=",",
                 showline=True,
                 linecolor="#94A3B8",
-                tickfont=dict(color="#0F172A", size=12),
+                tickfont=dict(size=12),
                 showgrid=False,
             ),
             plot_bgcolor="rgba(0,0,0,0)",
@@ -345,7 +345,7 @@ def render_page2(reset_callback):
                         fig_merch.update_traces(
                             marker_color="#0284C7",
                             textposition="outside",
-                            textfont=dict(size=12, color="#0F172A"),
+                            textfont=dict(size=12),
                             cliponaxis=False,
                             hovertemplate=f"<b>%{{y}}</b><br>Total: {sym}%{{x:,.0f}}<extra></extra>",
                         )
@@ -359,7 +359,7 @@ def render_page2(reset_callback):
                                 zeroline=False,
                             ),
                             yaxis=dict(
-                                tickfont=dict(size=12, color="#0F172A"),
+                                tickfont=dict(size=12),
                             ),
                             plot_bgcolor="rgba(0,0,0,0)",
                             paper_bgcolor="rgba(0,0,0,0)",
