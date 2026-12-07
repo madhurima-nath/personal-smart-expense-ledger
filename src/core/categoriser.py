@@ -298,7 +298,6 @@ vague_bank_categories = {
     "uncategorized",
 }
 
-# 100% Brand-Free Universal Concept Nouns (scalable worldwide)
 concept_keywords = {
     ("Transportation", "Public Transit"): [
         "metro", "subway", "transit", "rail", "commuter", "bus", "ferry", "tram", "underground", "train"
@@ -362,71 +361,6 @@ def _clean_merchant_core(desc: str) -> str:
     s = re.sub(r"[_\-*/]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
-def _get_overrides_path() -> Path:
-    return Path(__file__).resolve().parent.parent / "data" / "merchant_overrides.json"
-
-def load_merchant_overrides() -> dict:
-    """Loads learned/custom merchant rules from data/merchant_overrides.json."""
-    path = _get_overrides_path()
-    if not path.exists():
-        return {}
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    return {
-        k.strip().lower(): (v["Category"], v.get("SubCategory", v["Category"]))
-        for k, v in raw.items()
-        if isinstance(v, dict) and "Category" in v
-    }
-
-def save_merchant_override(description: str, category: str, subcategory: str = "") -> None:
-    """Auto-learns a merchant rule when a user corrects a transaction category."""
-    core = _clean_merchant_core(description)
-    if not core:
-        return
-    path = _get_overrides_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    data[core] = {"Category": category, "SubCategory": subcategory or category}
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-def _match_merchant_override(core_merch: str, overrides: dict):
-    """Exact + fuzzy matches cleaned merchant against external overrides."""
-    if not core_merch or not overrides:
-        return None
-    if core_merch in overrides:
-        return overrides[core_merch]
-
-    for key, pair in overrides.items():
-        if re.search(r"\b" + re.escape(key) + r"\b", core_merch):
-            return pair
-
-    best_score = 0
-    best_pair = None
-    for key, pair in overrides.items():
-        if len(key) < 4:
-            continue
-        score = fuzz.WRatio(key, core_merch)
-        if score > best_score and score >= 88:
-            best_score = score
-            best_pair = pair
-    return best_pair
-
-def _detect_recurring_merchants(df: pd.DataFrame) -> set:
-    """Identifies merchants billing the exact same positive spend amount across 2+ different months."""
-    temp = df[df["Amount"] > 0].copy()
-    if temp.empty:
-        return set()
-    temp["Month"] = temp["Date"].dt.to_period("M")
-    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
-    temp["ExactAmt"] = temp["Amount"].astype(float).round(2)
-
-    recurring = set()
-    for (merch, amt), grp in temp.groupby(["CleanMerch", "ExactAmt"]):
-        if not merch or amt <= 0:
-            continue
-        if grp["Month"].nunique() >= 2:
-            recurring.add(merch)
-
-    return recurring
 
 def _match_bank_category(bank_cat_lower: str):
     """Exact + word-boundary + fuzzy matches bank-supplied category against bank_category_map."""
@@ -451,6 +385,7 @@ def _match_bank_category(bank_cat_lower: str):
             best_pair = mapped_pair
     return best_pair
 
+
 def _match_concept_keywords(desc_lower: str):
     """Word-boundary + fuzzy matching on separator-normalized transaction descriptions."""
     normalized_desc = re.sub(r"[_\-*/]+", " ", desc_lower)
@@ -472,29 +407,96 @@ def _match_concept_keywords(desc_lower: str):
                 best_pair = (cat, subcat)
     return best_pair
 
+
+def _build_consensus_map(df: pd.DataFrame) -> dict:
+    """Propagates specific BankCategory matches (e.g. Groceries) across cards for the same cleaned merchant."""
+    specific_buckets = {
+        "Groceries",
+        "Restaurants & Dining",
+        "Transportation",
+        "Housing & Utilities",
+        "Subscriptions & Installments",
+    }
+    votes = {}
+    for _, row in df[df["Amount"] > 0].iterrows():
+        core = _clean_merchant_core(row["Description"])
+        if len(core) < 3:
+            continue
+        bank_cat = str(row.get("BankCategory", "")).strip().lower()
+        mapped = _match_bank_category(bank_cat)
+        if mapped and mapped[0] in specific_buckets:
+            votes.setdefault(core, []).append(mapped)
+
+    consensus = {}
+    for core, pairs in votes.items():
+        consensus[core] = max(set(pairs), key=pairs.count)
+    return consensus
+
+
+def _detect_transit_merchants(df: pd.DataFrame) -> set:
+    """Identifies local public transit agencies globally via 2+ small fares (<= $20) under Travel/Utilities/Misc."""
+    temp = df[df["Amount"] > 0].copy()
+    if temp.empty:
+        return set()
+    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
+    transit_merchants = set()
+
+    for merch, grp in temp.groupby("CleanMerch"):
+        if len(merch) < 2 or len(grp) < 2:
+            continue
+        if grp["Amount"].median() > 20.0:
+            continue
+        mapped_cats = {
+            (_match_bank_category(str(bc).strip().lower()) or ("Fees & Misc", "Fees & Misc"))[0]
+            for bc in grp["BankCategory"].fillna("")
+        }
+        if mapped_cats.issubset({"Travel & Vacation", "Housing & Utilities", "Fees & Misc"}):
+            transit_merchants.add(merch)
+
+    return transit_merchants
+
+
+def _detect_recurring_merchants(df: pd.DataFrame, transit_merchants: set) -> set:
+    """Identifies merchants billing the exact same positive spend amount across 2+ different months (excluding transit)."""
+    temp = df[df["Amount"] > 0].copy()
+    if temp.empty:
+        return set()
+    temp["Month"] = temp["Date"].dt.to_period("M")
+    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
+    temp["ExactAmt"] = temp["Amount"].astype(float).round(2)
+
+    recurring = set()
+    for (merch, amt), grp in temp.groupby(["CleanMerch", "ExactAmt"]):
+        if not merch or amt <= 0 or merch in transit_merchants:
+            continue
+        if grp["Month"].nunique() >= 2:
+            recurring.add(merch)
+
+    return recurring
+
 def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
     home_state: str = "",
     home_country: str = "United States",
-    overrides: dict | None = None,
 ) -> pd.DataFrame:
     """
     Scalable Global Priority Waterfall (expects normalised ledger where Amount > 0 is spend, Amount < 0 is refund):
-    1. Learned / User Merchant Overrides (data/merchant_overrides.json or passed dict)
-    2. BankCategory (exact + fuzzy matched; never overwritten by distance)
-    3. Narrow refinements for broad 'Shopping' or local transit mislabeled as 'Travel' / 'Bills & Utilities'
-    4. Universal brand-free concept nouns + fuzzy description matching (when BankCategory is missing/vague)
-    5. Exact-amount recurring subscriptions across 2+ months (never touches Transportation)
-    6. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
-    7. Ambiguous / unmatched -> Fees & Misc
-    8. Refund sync to matching positive spend row
+    1. Behavioral Public Transit detection (2+ small fares <= $20 under Travel/Utilities/Misc -> Transportation)
+    2. BankCategory (exact + fuzzy matched) + Cross-Card Consensus upgrade for generic Shopping/Misc
+    3. Universal brand-free concept nouns + fuzzy description matching
+    4. Exact-amount recurring subscriptions across 2+ months (excludes Transportation)
+    5. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
+    6. Ambiguous / unmatched -> Fees & Misc
+    7. Refund sync to matching positive spend row
     """
     result = df.copy().reset_index(drop=True)
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
-    recurring_merchants = _detect_recurring_merchants(result)
+
+    consensus_map = _build_consensus_map(result)
+    transit_merchants = _detect_transit_merchants(result)
+    recurring_merchants = _detect_recurring_merchants(result, transit_merchants)
     home_info = _find_home_coords(home_city, home_state, home_country)
-    active_overrides = overrides if overrides is not None else load_merchant_overrides()
 
     categories = []
     subcategories = []
@@ -509,35 +511,40 @@ def categorise_transactions(
         is_recurring = core_merch in recurring_merchants
         is_refund = (float(row.get("Amount", 0)) < 0) or bool(re.search(r"\b(?:return|refund|reversal)\b", desc_lower))
 
-        override_match = _match_merchant_override(core_merch, active_overrides)
         bank_match = _match_bank_category(bank_cat_lower)
         concept_match = _match_concept_keywords(desc_lower)
+        consensus_match = consensus_map.get(core_merch)
 
-        # 1. Learned / Custom Merchant Override (highest priority for known bank MCC quirks)
-        if override_match:
-            cat, subcat = override_match
+        # 1. Behavioral Transit rescue (catches MTA, PATH, TFL, RATP, JR, Metro fares globally)
+        if core_merch in transit_merchants:
+            cat, subcat = "Transportation", "Public Transit"
         # 2. Prioritize Bank Category next
         elif bank_match:
             cat, subcat = bank_match
-            # Refine broad Shopping labels
-            if (cat, subcat) == ("Shopping", "Shopping") and concept_match:
-                cat, subcat = concept_match
+            # If this card labeled a merchant generically ("Shopping"), check Cross-Card Consensus or Concept Nouns
+            if (cat, subcat) == ("Shopping", "Shopping"):
+                if consensus_match:
+                    cat, subcat = consensus_match
+                elif concept_match:
+                    cat, subcat = concept_match
             # Rescue local Transportation when bank labels it Travel or Bills & Utilities
             elif cat in {"Travel & Vacation", "Housing & Utilities"} and concept_match and concept_match[0] == "Transportation":
                 cat, subcat = concept_match
-        # 3. Fallback to universal concept keywords + fuzzy description match
+        # 3. Cross-Card Consensus or Universal Concept Nouns when BankCategory is missing/vague
+        elif consensus_match:
+            cat, subcat = consensus_match
         elif concept_match:
             cat, subcat = concept_match
         # 4. Ambiguous / unmatched rows default to Fees & Misc
         else:
             cat, subcat = "Fees & Misc", "Fees & Misc"
 
-        # 5. True Subscriptions: exact same spend amount repeated across 2+ months (only if not overridden)
-        if not override_match and is_recurring and not is_refund and cat in {"Shopping", "Fees & Misc"}:
+        # 5. True Subscriptions: exact same spend amount repeated across 2+ months
+        if is_recurring and not is_refund and cat in {"Shopping", "Fees & Misc"}:
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-        # 6. Global out-of-town travel (>= 100 miles) ONLY when BankCategory & overrides were missing/vague
-        if not override_match and not bank_match and not is_refund and not is_recurring and cat == "Fees & Misc":
+        # 6. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
+        if not bank_match and not is_refund and not is_recurring and cat == "Fees & Misc":
             dist_miles = _extract_distance_miles(desc_lower, home_info)
             if dist_miles is not None and dist_miles >= 100.0:
                 cat, subcat = "Travel & Vacation", "Travel & Vacation"
