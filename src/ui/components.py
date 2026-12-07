@@ -39,7 +39,7 @@ def _error_dialog(error_msg: str):
         """,
         unsafe_allow_html=True,
     )
-    if st.button("Fix / Re-upload", type="primary", use_container_width=True):
+    if st.button("Fix / Re-upload", type="primary", width="stretch"):
         st.session_state["error_message"] = None
         st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
         st.session_state["raw_dfs"] = []
