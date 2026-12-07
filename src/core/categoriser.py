@@ -280,38 +280,41 @@ fixed_subcategories = {
     "subscriptions & memberships",
     "installments & interest",
 }
+def _clean_merchant_core(desc: str) -> str:
+    """Strips numbers, return tags, and trailing street/city/state/zip noise to get the core merchant name."""
+    s = str(desc).lower()
+    s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", s)
+    s = re.sub(r"\b(?:return|refund|reversal)\b", " ", s)
+    s = re.sub(r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b.*", " ", s)
+    s = re.sub(r"\b(?:usa|united states)\b", " ", s)
+    s = re.sub(r"\d+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
 
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
-    """Identifies merchants billed once per month (~25-35d) or once per year (~350-380d) at consistent amounts."""
+    """Identifies (merchant, price-tier) pairs billed monthly (~18-45d) or yearly (~330-400d)."""
     temp = df[df["Amount"] > 0].copy()
     temp["Month"] = temp["Date"].dt.to_period("M")
     temp["CleanMerch"] = temp["Description"].str.lower().str.replace(r"\d+", "", regex=True).str.strip()
+    temp["PriceBucket"] = temp["Amount"].astype(float).round(0)
 
     street_re = re.compile(
         r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b"
     )
 
     recurring = set()
-    for merch, grp in temp.groupby("CleanMerch"):
+    for (merch, _bucket), grp in temp.groupby(["CleanMerch", "PriceBucket"]):
         if len(grp) < 2:
             continue
-        # Exclude brick-and-mortar store locations with street addresses
         if grp["Description"].str.lower().str.contains(street_re, regex=True).any():
             continue
 
-        # Must have consistent dollar amounts
-        amounts = grp["Amount"].astype(float)
-        med = amounts.median()
-        if med <= 0 or (amounts.max() - amounts.min()) > max(2.0, med * 0.10):
-            continue
-
-        # Check billing intervals (days between sorted charges)
         dates = grp["Date"].sort_values()
         gaps = dates.diff().dt.days.dropna()
         med_gap = gaps.median()
 
-        is_monthly = (grp["Month"].nunique() == len(grp)) and (25 <= med_gap <= 35)
-        is_yearly = (350 <= med_gap <= 380)
+        is_monthly = (grp["Month"].nunique() >= 2) and (18 <= med_gap <= 45)
+        is_yearly = (330 <= med_gap <= 400)
 
         if is_monthly or is_yearly:
             recurring.add(merch)
@@ -386,7 +389,7 @@ def categorise_transactions(
     home_state: str,
     home_country: str = "United States",
 ) -> pd.DataFrame:
-    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Recurring Promotion -> Distant-City Fallback."""
+    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Recurring Promotion -> Refund Sync."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
@@ -395,6 +398,7 @@ def categorise_transactions(
     categories = []
     subcategories = []
     is_fixed_flags = []
+    refund_flags = []
 
     for _, row in result.iterrows():
         desc_lower = str(row["Description"]).lower()
@@ -418,7 +422,8 @@ def categorise_transactions(
             (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
 
             is_vague_bank = (not bank_cat_lower) or any(v in bank_cat_lower for v in vague_bank_categories)
-            if is_recurring and not is_refund and is_vague_bank and cat in {"Shopping", "Fees & Misc"}:
+            is_digital_bill = bool(re.search(r"\b(?:apple\.com/bill|itunes|google \*|patreon|substack)\b", desc_lower))
+            if (is_recurring or is_digital_bill) and not is_refund and is_vague_bank and cat in {"Shopping", "Fees & Misc"}:
                 cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
             if not is_refund and not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
@@ -434,26 +439,38 @@ def categorise_transactions(
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
+        refund_flags.append(is_refund)
 
     result["Category"] = categories
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
 
-    def _base_merchant(desc: str) -> str:
-        s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", str(desc).lower())
-        s = re.sub(r"\b(?:return|refund|reversal)\b", "", s)
-        return re.sub(r"\s+", " ", s).strip()
-
-    base_keys = result["Description"].map(_base_merchant)
-    known_cat_by_merchant = {}
+    # Second pass: sync EVERY return/refund row to the matching positive purchase's category (exact or fuzzy merchant)
+    core_keys = result["Description"].map(_clean_merchant_core)
+    positive_merchants = []
     for idx, row in result.iterrows():
-        if row["Category"] != "Fees & Misc":
-            known_cat_by_merchant[base_keys.loc[idx]] = (row["Category"], row["SubCategory"], row["IsFixed"])
+        if not refund_flags[idx] and core_keys.loc[idx]:
+            positive_merchants.append((core_keys.loc[idx], row["Category"], row["SubCategory"], row["IsFixed"]))
 
-    for idx, row in result.iterrows():
-        if row["Category"] == "Fees & Misc":
-            bkey = base_keys.loc[idx]
-            if bkey in known_cat_by_merchant:
-                result.at[idx, "Category"], result.at[idx, "SubCategory"], result.at[idx, "IsFixed"] = known_cat_by_merchant[bkey]
+    for idx, is_ref in enumerate(refund_flags):
+        if not is_ref:
+            continue
+        r_key = core_keys.iloc[idx]
+        if not r_key:
+            continue
+        best_score = 0
+        best_match = None
+        for p_key, p_cat, p_subcat, p_fixed in positive_merchants:
+            if r_key == p_key:
+                best_match = (p_cat, p_subcat, p_fixed)
+                break
+            score = fuzz.token_set_ratio(r_key, p_key)
+            if score > best_score and score >= 75:
+                best_score = score
+                best_match = (p_cat, p_subcat, p_fixed)
+        if best_match:
+            result.iloc[idx, result.columns.get_loc("Category")] = best_match[0]
+            result.iloc[idx, result.columns.get_loc("SubCategory")] = best_match[1]
+            result.iloc[idx, result.columns.get_loc("IsFixed")] = best_match[2]
 
     return result
