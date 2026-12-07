@@ -462,7 +462,9 @@ def _detect_transit_merchants(df: pd.DataFrame) -> set:
     for merch, grp in temp.groupby("CleanMerch"):
         if len(merch) < 2 or len(grp) < 2:
             continue
-        if grp["Amount"].median() > 20.0:
+        if grp["Amount"].median() > 10.0:
+            continue
+        if _match_concept_keywords(merch) in {("Transportation", "Rideshare"), ("Transportation", "Car, Gas & Insurance")}:
             continue
         mapped_cats = {
             (_match_bank_category(str(bc).strip().lower()) or ("Fees & Misc", "Fees & Misc"))[0]
@@ -501,12 +503,13 @@ def categorise_transactions(
     """
     Scalable Global Priority Waterfall (expects normalised ledger where Amount > 0 is spend, Amount < 0 is refund):
     1. Behavioral Public Transit detection (2+ small fares <= $20 under Travel/Utilities/Misc -> Transportation)
-    2. BankCategory (exact + fuzzy matched) + Cross-Card Consensus upgrade for generic Shopping/Misc
+    2. BankCategory (exact + fuzzy matched) + Cross-Card Consensus upgrade for generic Shopping
     3. Universal brand-free concept nouns + fuzzy description matching
-    4. Exact-amount recurring subscriptions across 2+ months (excludes Transportation)
-    5. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
-    6. Ambiguous / unmatched -> Fees & Misc
-    7. Refund sync to matching positive spend row
+    4. Default unmatched normal purchases -> Shopping (real fees/taxes/P2P stay in Fees & Misc)
+    5. Refine Transportation subcategory (Rideshare / Car & Gas vs Public Transit)
+    6. Exact-amount recurring subscriptions across 2+ months (only upgrades generic Shopping)
+    7. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
+    8. Refund sync to matching positive spend row
     """
     result = df.copy().reset_index(drop=True)
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
@@ -553,15 +556,19 @@ def categorise_transactions(
             cat, subcat = consensus_match
         elif concept_match:
             cat, subcat = concept_match
-        # 4. Ambiguous / unmatched rows default to Fees & Misc
+        # 4. Unmatched normal card purchases default to Shopping
         else:
             cat, subcat = "Shopping", "Shopping"
 
-        # 5. True Subscriptions: exact same spend amount repeated across 2+ months
+        # 5. Refine generic Transportation ("Public Transit") into Rideshare or Car/Gas when description specifies it
+        if cat == "Transportation" and concept_match and concept_match[0] == "Transportation":
+            subcat = concept_match[1]
+
+        # 6. True Subscriptions: exact same spend amount repeated across 2+ months (never overwrites Fees & Misc)
         if is_recurring and not is_refund and cat == "Shopping":
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-        # 6. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
+        # 7. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
         if not bank_match and not is_refund and not is_recurring and cat == "Shopping":
             dist_miles = _extract_distance_miles(desc_lower, home_info)
             if dist_miles is not None and dist_miles >= 100.0:
@@ -577,7 +584,7 @@ def categorise_transactions(
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
 
-    # 7. Post-pass: sync every refund/return row to its matching positive purchase
+    # 8. Post-pass: sync every refund/return row to its matching positive purchase
     core_keys = result["Description"].map(_clean_merchant_core)
     positive_merchants = [
         (core_keys.iloc[idx], result.iloc[idx]["Category"], result.iloc[idx]["SubCategory"], result.iloc[idx]["IsFixed"])
