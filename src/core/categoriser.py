@@ -31,18 +31,6 @@ except ImportError:
 
     fuzz = _FallbackFuzz()
 
-travel_merchants = [
-    "delta air", "united air", "american air", "jetblue", "southwest",
-    "alaska air", "spirit air", "frontier air", "british airways", "lufthansa",
-    "air france", "emirates", "qatar air", "singapore air", "air canada",
-    "chase travel", "amex travel", "capital one travel", "booking.com",
-    "expedia", "hotels.com", "airbnb", "vrbo", "marriott", "hilton",
-    "hyatt", "ihg", "westin", "sheraton", "four seasons", "ritz-carlton",
-    "gateway arch", "lax flyaway", "amtrak", "enterprise rent", "hertz", "avis", "national car",
-    "airport"
-]
-
-
 def _load_geo_data():
     data_dir = Path(__file__).resolve().parent.parent / "data"
     cities_file = data_dir / "cities5000.json"
@@ -57,10 +45,20 @@ def _load_geo_data():
     gc = geonamescache.GeonamesCache(min_city_population=5000)
     return gc.get_cities(), gc.get_us_states(), gc.get_countries()
 
-
 _all_cities, _raw_us_states, _raw_countries = _load_geo_data()
 _us_states_by_name = {v["name"].lower(): k for k, v in _raw_us_states.items()}
+_us_state_codes = set(_raw_us_states.keys())
 _countries_by_name = {v["name"].lower(): k for k, v in _raw_countries.items()}
+
+_country_terms = (
+    set(_countries_by_name.keys())
+    | {code.lower() for code in _raw_countries.keys() if len(code) >= 2}
+    | {info.get("iso3", "").lower() for info in _raw_countries.values() if info.get("iso3")}
+    | {"usa", "uk", "uae"}
+)
+_country_tokens_re = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in sorted(_country_terms, key=len, reverse=True) if len(t) >= 2) + r")\s*$"
+)
 
 _city_aliases = {
     "nyc": "new york city",
@@ -75,23 +73,7 @@ _city_aliases = {
     "dc": "washington",
 }
 
-_nyc_metro_exclusions = {
-    "new york", "new york city", "nyc", "manhattan", "brooklyn",
-    "queens", "bronx", "staten island", "lafayette", "broadway",
-    "jersey city", "hoboken", "newark", "weehawken", "fort lee",
-    "hartsdale", "white plains", "yonkers", "scarsdale", "new rochelle",
-}
-
-_street_word_exclusions = {
-    "spring", "central", "union", "orange", "garden", "forest", "lake",
-    "river", "valley", "summit", "madison", "jackson", "franklin", "clinton",
-    "washington", "lincoln", "jefferson", "monroe", "warren", "wayne", "kent",
-    "aurora", "canton", "salem", "clifton", "plainfield", "westfield",
-}
-
-
 def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculates great-circle distance in miles between two (lat, lon) points."""
     r_miles = 3958.8
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
@@ -99,12 +81,20 @@ def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
     return 2 * r_miles * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
+def _lookup_city_coords(city_name: str, state_code: str, country_code: str):
+    city_l = _city_aliases.get(city_name.strip().lower(), city_name.strip().lower())
+    candidates = [
+        c for c in _all_cities.values()
+        if c["countrycode"] == country_code
+        and (not state_code or c["admin1code"] == state_code)
+        and c["name"].strip().lower() == city_l
+    ]
+    if candidates:
+        best = max(candidates, key=lambda c: c.get("population", 0))
+        return best["latitude"], best["longitude"]
+    return None
 
 def _find_home_coords(home_city: str, home_state: str, home_country: str = "United States"):
-    """Finds (latitude, longitude, country_code, state_code) for any global city."""
-    raw_city = home_city.strip().lower()
-    city_l = _city_aliases.get(raw_city, raw_city)
-
     country_input = home_country.strip().lower()
     if len(country_input) == 2 and country_input.upper() in _raw_countries:
         country_code = country_input.upper()
@@ -114,70 +104,67 @@ def _find_home_coords(home_city: str, home_state: str, home_country: str = "Unit
     state_code = ""
     if country_code == "US" and home_state:
         state_input = home_state.strip().lower()
-        if len(state_input) == 2 and state_input.upper() in _us_states_by_name.values():
+        if len(state_input) == 2 and state_input.upper() in _us_state_codes:
             state_code = state_input.upper()
         else:
             state_code = _us_states_by_name.get(state_input, "")
 
-    candidates = [
-        c for c in _all_cities.values()
-        if c["countrycode"] == country_code
-        and (not state_code or c["admin1code"] == state_code)
-        and c["name"].strip().lower() == city_l
-    ]
-    if candidates:
-        best = max(candidates, key=lambda c: c.get("population", 0))
-        return best["latitude"], best["longitude"], country_code, state_code
+    coords = _lookup_city_coords(home_city, state_code, country_code)
+    if coords:
+        return coords[0], coords[1], country_code, state_code
 
     country_cities = [c for c in _all_cities.values() if c["countrycode"] == country_code]
     if country_cities:
         best = max(country_cities, key=lambda c: c.get("population", 0))
         return best["latitude"], best["longitude"], country_code, state_code
-
     return None
 
-
-def _build_distant_city_pattern(home_city: str, home_state: str, home_country: str = "United States", min_miles: float = 100.0):
-    """Matches major cities (pop >= 25k) in the user's country at least `min_miles` from home."""
-    coords = _find_home_coords(home_city, home_state, home_country)
-    if not coords:
-        return None
-
-    home_lat, home_lon, country_code, home_state_code = coords
-    raw_city = home_city.strip().lower()
-    home_city_l = _city_aliases.get(raw_city, raw_city)
-    distant_names = set()
-
-    excluded_states = {home_state_code} if home_state_code else set()
-    if country_code == "US" and home_state_code in {"NY", "NJ", "CT"}:
-        excluded_states.update({"NY", "NJ", "CT"})
-
+def _build_city_index(country_code: str):
+    """Indexes cities (pop >= 15k) by lowercase name -> list of (state_code, lat, lon) for structured address lookup."""
+    index = {}
     for c in _all_cities.values():
-        if c["countrycode"] != country_code:
+        if c["countrycode"] != country_code or c.get("population", 0) < 15000:
             continue
-        if c.get("population", 0) < 25000:
-            continue
-        if country_code == "US" and c["admin1code"] in excluded_states:
-            continue
-
         name_l = c["name"].strip().lower()
-        if (
-            len(name_l) < 6
-            or name_l == home_city_l
-            or name_l in _street_word_exclusions
-            or (country_code == "US" and name_l in _nyc_metro_exclusions)
-        ):
-            continue
+        index.setdefault(name_l, []).append((c["admin1code"], c["latitude"], c["longitude"]))
+    return index
 
-        dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
-        if dist >= min_miles:
-            distant_names.add(name_l)
-
-    if not distant_names:
+def _extract_distance_miles(desc_lower: str, home_info, city_index: dict):
+    """Parses trailing structured City/State/ZIP block (never street names) and returns distance in miles from home."""
+    if not home_info:
         return None
+    home_lat, home_lon, country_code, _ = home_info
 
-    escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
-    return re.compile(r"\b(?:" + "|".join(escaped) + r")(?=\b|\d)")
+    cleaned = re.sub(
+        r"\b\d+\s+(?:[nsew]\s+)?[a-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b",
+        " ",
+        desc_lower,
+    )
+    cleaned = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", cleaned)
+    cleaned = _country_tokens_re.sub(" ", cleaned)
+
+    if country_code == "US":
+        m = re.search(r"\b([a-z][a-z\s]{2,25}?)\s+(?:\d{5}(?:-\d{4})?\s+)?([a-z]{2})\s*$", cleaned.strip())
+        if m:
+            city_tok = _city_aliases.get(m.group(1).strip(), m.group(1).strip())
+            state_tok = m.group(2).upper()
+            if state_tok in _us_state_codes:
+                for st_code, lat, lon in city_index.get(city_tok, []):
+                    if st_code == state_tok:
+                        return _haversine_miles(home_lat, home_lon, lat, lon)
+                state_cities = [c for c in _all_cities.values() if c["countrycode"] == "US" and c["admin1code"] == state_tok]
+                if state_cities:
+                    rep = max(state_cities, key=lambda c: c.get("population", 0))
+                    return _haversine_miles(home_lat, home_lon, rep["latitude"], rep["longitude"])
+
+    for city_name, entries in city_index.items():
+        if len(city_name) < 6:
+            continue
+        if re.search(r"\b" + re.escape(city_name) + r"(?=\b|\d)", cleaned):
+            _, lat, lon = entries[0]
+            return _haversine_miles(home_lat, home_lon, lat, lon)
+
+    return None
 
 bank_category_map = {
     "travel": ("Travel & Vacation", "Travel & Vacation"),
@@ -197,8 +184,8 @@ bank_category_map = {
     "fuel": ("Transportation", "Car, Gas & Insurance"),
     "automotive": ("Transportation", "Car, Gas & Insurance"),
     "entertainment": ("Shopping", "Entertainment"),
-    "transportation": ("Transportation", "Public Transit"),
-    "transit": ("Transportation", "Public Transit"),
+    "arts": ("Shopping", "Entertainment"),
+    "recreation": ("Shopping", "Entertainment"),
     "health": ("Shopping", "Health & Medical"),
     "medical": ("Shopping", "Health & Medical"),
     "pharmacy": ("Shopping", "Health & Medical"),
@@ -220,57 +207,61 @@ bank_category_map = {
 }
 
 vague_bank_categories = {
-    "other": ("Shopping", "Shopping"),
-    "other services": ("Shopping", "Shopping"),
-    "general": ("Shopping", "Shopping"),
-    "miscellaneous": ("Fees & Misc", "Fees & Misc"),
-    "misc": ("Fees & Misc", "Fees & Misc"),
+    "other",
+    "others",
+    "general",
+    "miscellaneous",
+    "misc",
+    "adjustment",
+    "adjustments",
+    "credit",
+    "credits",
+    "return",
+    "returns",
 }
 
-category_keywords = {
+concept_keywords = {
+    ("Travel & Vacation", "Travel & Vacation"): [
+        "airline", "airlines", "airways", "airport", "hotel", "lodging", "resort", "car rental", "amtrak", "cruise"
+    ],
     ("Housing & Utilities", "Housing"): [
         "rent", "apartment", "mortgage", "renters ins"
     ],
     ("Housing & Utilities", "Utilities"): [
-        "verizon", "at&t", "t-mobile", "comcast", "xfinity", "con edison",
-        "electric", "water bill", "gas utility", "spectrum"
+        "electric bill", "electricity", "water bill", "gas utility", "internet", "wireless", "telecom"
     ],
     ("Groceries", "Groceries"): [
-        "trader joe", "whole foods", "h mart", "h-mart", "hmart",
-        "supermarket", "grocery", "groceries"
+        "grocery", "groceries", "supermarket", "supermkt", "produce", "butcher"
     ],
     ("Restaurants & Dining", "Restaurants & Dining"): [
-        "restaurant", "cafe", "coffee", "bakery", "uber eats", "doordash",
-        "seamless", "grubhub", "bistro", "diner", "pizza", "sushi", "ramen",
-        "kitchen", "grill", "tavern", "bagel", "deli", "tst*"
+        "restaurant", "cafe", "coffee", "bakery", "bistro", "diner", "pizza",
+        "sushi", "ramen", "kitchen", "grill", "tavern", "bagel", "deli", "eatery", "tst*"
     ],
     ("Transportation", "Public Transit"): [
-        "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
-        "cta", "wmata", "mbta", "clipper", "subway", "transit", "rail", "commuter"
+        "metro", "subway", "transit", "rail", "commuter", "bus", "ferry"
     ],
     ("Transportation", "Rideshare"): [
-        "uber trip", "uber *trip", "lyft", "curb ", "yellow cab", "taxi"
+        "rideshare", "taxi", "cab ", "lyft", "uber trip", "uber *trip"
     ],
     ("Transportation", "Car, Gas & Insurance"): [
-        "shell", "exxon", "chevron", "sunoco", "mobil", "geico",
-        "progressive", "state farm", "parking", "ezpass", "e-zpass"
+        "gas station", "fuel", "parking", "garage", "toll", "ezpass", "e-zpass", "auto ins"
     ],
     ("Subscriptions & Installments", "Subscriptions & Memberships"): [
-        "netflix", "spotify", "hulu", "disney+", "hbo", "max.com",
-        "apple services", "gym", "uber one", "dashpass", "substack", "patreon"
+        "subscription", "membership", "recurring", "https://apple.com", "itunes", "patreon", "substack"
     ],
     ("Subscriptions & Installments", "Installments & Interest"): [
-        "affirm", "klarna", "afterpay", "installment", "interest charge"
+        "installment", "affirm", "klarna", "afterpay", "interest charge"
     ],
     ("Shopping", "Entertainment"): [
-        "ticketmaster", "stubhub", "eventbrite", "broadway", "museum", "cinema", "theater"
+        "concert", "opera", "symphony", "philharmonic", "ballet", "theatre",
+        "theater", "cinema", "museum", "gallery", "festival", "tickets", "box office"
     ],
     ("Shopping", "Health & Medical"): [
-        "cvs", "walgreens", "duane reade", "pharmacy", "dental", "dentist",
-        "medical", "hospital", "clinic", "urgent care", "optometry", "vision"
+        "pharmacy", "drugstore", "dental", "dentist", "medical", "hospital",
+        "clinic", "urgent care", "optometry", "vision", "doctor"
     ],
     ("Fees & Misc", "Fees & Misc"): [
-        "annual fee", "foreign transaction fee", "late fee", "fedex", "usps", "ups store", "dmv"
+        "annual fee", "foreign transaction fee", "late fee", "postage", "shipping", "dmv"
     ],
 }
 
@@ -280,51 +271,42 @@ fixed_subcategories = {
     "subscriptions & memberships",
     "installments & interest",
 }
+
 def _clean_merchant_core(desc: str) -> str:
-    """Strips numbers, return tags, and trailing street/city/state/zip noise to get the core merchant name."""
+    """Extracts the core merchant identity by stripping return tags, street addresses, country/zip, and digits."""
     s = str(desc).lower()
     s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", s)
     s = re.sub(r"\b(?:return|refund|reversal)\b", " ", s)
-    s = re.sub(r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b.*", " ", s)
-    s = re.sub(r"\b(?:usa|united states)\b", " ", s)
+    s = re.sub(
+        r"\b\d+\s+(?:[nsew]\s+)?[a-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b.*",
+        " ",
+        s,
+    )
+    s = _country_tokens_re.sub(" ", s)
     s = re.sub(r"\d+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
-
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
-    """Identifies (merchant, price-tier) pairs billed monthly (~18-45d) or yearly (~330-400d)."""
+    """Identifies merchants billing the exact same dollar amount across 2+ different months (any interval)."""
     temp = df[df["Amount"] > 0].copy()
     temp["Month"] = temp["Date"].dt.to_period("M")
-    temp["CleanMerch"] = temp["Description"].str.lower().str.replace(r"\d+", "", regex=True).str.strip()
-    temp["PriceBucket"] = temp["Amount"].astype(float).round(0)
-
-    street_re = re.compile(
-        r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b"
-    )
+    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
+    temp["ExactAmt"] = temp["Amount"].astype(float).round(2)
 
     recurring = set()
-    for (merch, _bucket), grp in temp.groupby(["CleanMerch", "PriceBucket"]):
-        if len(grp) < 2:
+    for (merch, amt), grp in temp.groupby(["CleanMerch", "ExactAmt"]):
+        if not merch or amt <= 0:
             continue
-        if grp["Description"].str.lower().str.contains(street_re, regex=True).any():
-            continue
-
-        dates = grp["Date"].sort_values()
-        gaps = dates.diff().dt.days.dropna()
-        med_gap = gaps.median()
-
-        is_monthly = (grp["Month"].nunique() >= 2) and (18 <= med_gap <= 45)
-        is_yearly = (330 <= med_gap <= 400)
-
-        if is_monthly or is_yearly:
+        if grp["Month"].nunique() >= 2:
             recurring.add(merch)
 
     return recurring
 
-
 def _match_bank_category(bank_cat_lower: str):
-    """Matches bank-supplied category using exact substring first, then fuzzy token-set ratio."""
+    """Fuzzy-matches bank-supplied category against bank_category_map (ignoring vague/accounting labels)."""
     if not bank_cat_lower:
+        return None
+    if any(bank_cat_lower == v or v in bank_cat_lower.split() for v in vague_bank_categories):
         return None
 
     for bank_kw, mapped_pair in bank_category_map.items():
@@ -340,31 +322,16 @@ def _match_bank_category(bank_cat_lower: str):
             best_pair = mapped_pair
     return best_pair
 
-
-def _match_category(desc_lower: str, bank_cat_lower: str):
-    structural_overrides = [
-        ("Transportation", "Public Transit"),
-        ("Transportation", "Rideshare"),
-        ("Subscriptions & Installments", "Subscriptions & Memberships"),
-        ("Subscriptions & Installments", "Installments & Interest"),
-        ("Housing & Utilities", "Housing"),
-        ("Housing & Utilities", "Utilities"),
-    ]
-    for pair in structural_overrides:
-        if any(kw in desc_lower for kw in category_keywords[pair]):
-            return pair, False
-
-    bank_match = _match_bank_category(bank_cat_lower)
-    if bank_match:
-        return bank_match, True
-
-    for (cat, subcat), keywords in category_keywords.items():
-        if any(kw in desc_lower for kw in keywords):
-            return (cat, subcat), False
+def _match_concept_keywords(desc_lower: str):
+    """Fuzzy-matches description against universal category nouns (no brand lists)."""
+    for (cat, subcat), keywords in concept_keywords.items():
+        for kw in keywords:
+            if re.search(r"\b" + re.escape(kw) + r"\b", desc_lower):
+                return cat, subcat
 
     best_score = 0
     best_pair = None
-    for (cat, subcat), keywords in category_keywords.items():
+    for (cat, subcat), keywords in concept_keywords.items():
         for kw in keywords:
             if len(kw) < 5:
                 continue
@@ -372,16 +339,7 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
             if score > best_score and score >= 90:
                 best_score = score
                 best_pair = (cat, subcat)
-    if best_pair:
-        return best_pair, False
-
-    if bank_cat_lower:
-        for bank_kw, mapped_pair in vague_bank_categories.items():
-            if bank_kw in bank_cat_lower or fuzz.token_set_ratio(bank_kw, bank_cat_lower) >= 85:
-                return mapped_pair, True
-
-    return ("Fees & Misc", "Fees & Misc"), False
-
+    return best_pair
 
 def categorise_transactions(
     df: pd.DataFrame,
@@ -389,11 +347,12 @@ def categorise_transactions(
     home_state: str,
     home_country: str = "United States",
 ) -> pd.DataFrame:
-    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Recurring Promotion -> Refund Sync."""
+    """Applies priority waterfall: Bank Category -> Universal Concepts -> Exact-Amount Subscriptions -> Distance Travel -> Refund Sync."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
-    distant_city_regex = _build_distant_city_pattern(home_city, home_state, home_country=home_country, min_miles=100.0)
+    home_info = _find_home_coords(home_city, home_state, home_country)
+    city_index = _build_city_index(home_info[2]) if home_info else {}
 
     categories = []
     subcategories = []
@@ -404,36 +363,35 @@ def categorise_transactions(
         desc_lower = str(row["Description"]).lower()
         raw_bank_cat = row.get("BankCategory")
         bank_cat_lower = str(raw_bank_cat).strip().lower() if pd.notna(raw_bank_cat) else ""
-        clean_merch = re.sub(r"\d+", "", desc_lower).strip()
-        is_recurring = clean_merch in recurring_merchants
+        core_merch = _clean_merchant_core(desc_lower)
+        is_recurring = core_merch in recurring_merchants
         is_refund = (float(row.get("Amount", 0)) < 0) or bool(re.search(r"\b(?:return|refund|reversal)\b", desc_lower))
 
-        is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
-        is_local_transit = any(
-            tok in desc_lower
-            for tok in category_keywords[("Transportation", "Public Transit")]
-            + category_keywords[("Transportation", "Rideshare")]
-        )
+        dist_miles = _extract_distance_miles(desc_lower, home_info, city_index)
+        is_distant = (dist_miles is not None) and (dist_miles >= 100.0)
 
-        if is_travel_merchant and not is_local_transit and not is_recurring:
-            cat, subcat = "Travel & Vacation", "Travel & Vacation"
-            matched_from_bank = False
+        # 1. Bank Category runs FIRST (unless vague/accounting)
+        bank_match = _match_bank_category(bank_cat_lower)
+        concept_match = _match_concept_keywords(desc_lower)
+
+        if bank_match:
+            cat, subcat = bank_match
+            # Refine broad bank labels ("Merchandise"/"Services") if description has clear concept nouns
+            if (cat, subcat) == ("Shopping", "Shopping") and concept_match:
+                cat, subcat = concept_match
+        elif concept_match:
+            # 2. Secondary signal: universal concept nouns when bank category is vague or unmapped
+            cat, subcat = concept_match
         else:
-            (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
+            cat, subcat = "Fees & Misc", "Fees & Misc"
 
-            is_vague_bank = (not bank_cat_lower) or any(v in bank_cat_lower for v in vague_bank_categories)
-            is_digital_bill = bool(re.search(r"\b(?:apple\.com/bill|itunes|google \*|patreon|substack)\b", desc_lower))
-            if (is_recurring or is_digital_bill) and not is_refund and is_vague_bank and cat in {"Shopping", "Fees & Misc"}:
-                cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
+        # 3. True Subscriptions: exact same dollar amount repeated across 2+ months
+        if is_recurring and not is_refund and cat in {"Shopping", "Fees & Misc"}:
+            cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-            if not is_refund and not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
-                desc_no_streets = re.sub(
-                    r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b",
-                    "",
-                    desc_lower,
-                )
-                if distant_city_regex.search(desc_no_streets):
-                    cat, subcat = "Travel & Vacation", "Travel & Vacation"
+        # 4. Out-of-town travel (>= 100 miles from home) for non-subscription, non-refund, non-grocery/utility items
+        if is_distant and not is_refund and not is_recurring and cat not in {"Groceries", "Housing & Utilities", "Subscriptions & Installments"}:
+            cat, subcat = "Travel & Vacation", "Travel & Vacation"
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Vacation")
         categories.append(cat)
@@ -445,12 +403,13 @@ def categorise_transactions(
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
 
-    # Second pass: sync EVERY return/refund row to the matching positive purchase's category (exact or fuzzy merchant)
+    # 5. Post-pass: sync every refund/return row to its matching positive purchase
     core_keys = result["Description"].map(_clean_merchant_core)
-    positive_merchants = []
-    for idx, row in result.iterrows():
-        if not refund_flags[idx] and core_keys.loc[idx]:
-            positive_merchants.append((core_keys.loc[idx], row["Category"], row["SubCategory"], row["IsFixed"]))
+    positive_merchants = [
+        (core_keys.loc[idx], row["Category"], row["SubCategory"], row["IsFixed"])
+        for idx, row in result.iterrows()
+        if not refund_flags[idx] and core_keys.loc[idx]
+    ]
 
     for idx, is_ref in enumerate(refund_flags):
         if not is_ref:
