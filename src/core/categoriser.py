@@ -369,9 +369,11 @@ def categorise_transactions(
     recurring_merchants = _detect_recurring_merchants(result)
     distant_city_regex = _build_distant_city_pattern(home_city, home_state, home_country=home_country, min_miles=100.0)
 
+    # First pass: classify every row normally
     categories = []
     subcategories = []
     is_fixed_flags = []
+    matched_banks = []
 
     for _, row in result.iterrows():
         desc_lower = str(row["Description"]).lower()
@@ -379,6 +381,7 @@ def categorise_transactions(
         bank_cat_lower = str(raw_bank_cat).strip().lower() if pd.notna(raw_bank_cat) else ""
         clean_merch = re.sub(r"\d+", "", desc_lower).strip()
         is_recurring = clean_merch in recurring_merchants
+        is_refund = (float(row.get("Amount", 0)) < 0) or bool(re.search(r"\b(?:return|refund|reversal)\b", desc_lower))
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
         is_local_transit = any(
@@ -389,11 +392,12 @@ def categorise_transactions(
 
         if is_travel_merchant and not is_local_transit and not is_recurring:
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
+            matched_from_bank = False
         else:
             (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
 
-            # Only use distant-city heuristic as a last resort when neither bank nor keywords matched
-            if not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
+            # Never trigger distant-city travel detection on refunds/returns
+            if not is_refund and not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
                 desc_no_streets = re.sub(
                     r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b",
                     "",
@@ -406,8 +410,28 @@ def categorise_transactions(
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
+        matched_banks.append(matched_from_bank)
 
     result["Category"] = categories
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
+
+    # Second pass: match any (RETURN) / REFUND row to the original purchase's category if it fell into Fees & Misc
+    def _base_merchant(desc: str) -> str:
+        s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", str(desc).lower())
+        s = re.sub(r"\b(?:return|refund|reversal)\b", "", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    base_keys = result["Description"].map(_base_merchant)
+    known_cat_by_merchant = {}
+    for idx, row in result.iterrows():
+        if row["Category"] != "Fees & Misc":
+            known_cat_by_merchant[base_keys.loc[idx]] = (row["Category"], row["SubCategory"], row["IsFixed"])
+
+    for idx, row in result.iterrows():
+        if row["Category"] == "Fees & Misc":
+            bkey = base_keys.loc[idx]
+            if bkey in known_cat_by_merchant:
+                result.at[idx, "Category"], result.at[idx, "SubCategory"], result.at[idx, "IsFixed"] = known_cat_by_merchant[bkey]
+
     return result
