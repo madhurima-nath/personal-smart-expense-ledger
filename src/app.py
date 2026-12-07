@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 
 from ui.page1_upload import render_page1
 from ui.page2_ledger import render_page2
@@ -84,7 +83,7 @@ def send_umami_event(event_name: str, count_pageview: bool = False):
         if count_pageview
         else ""
     )
-    components.html(
+    st.iframe(
         f"""
         <script>
             const s = document.createElement("script");
