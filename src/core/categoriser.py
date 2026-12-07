@@ -339,10 +339,11 @@ concept_keywords = {
         "clinic", "urgent care", "optometry", "vision", "doctor"
     ],
     ("Fees & Misc", "Fees & Misc"): [
-        "annual fee", "foreign transaction fee", "late fee", "overdraft", "interest",
-        "postage", "shipping", "tax", "dmv", "fine", "penalty", "atm", "wire",
-        "venmo", "zelle", "paypal", "cash app"
+        "annual fee", "membership fee", "card fee", "foreign transaction fee",
+        "late fee", "overdraft", "postage", "shipping", "tax",
+        "dmv", "fine", "penalty", "atm", "wire", "venmo", "zelle", "paypal", "cash app"
     ],
+    
 }
 
 fixed_subcategories = {
@@ -557,7 +558,7 @@ def categorise_transactions(
             cat, subcat = "Shopping", "Shopping"
 
         # 5. True Subscriptions: exact same spend amount repeated across 2+ months
-        if is_recurring and not is_refund and cat in {"Shopping", "Fees & Misc"}:
+        if is_recurring and not is_refund and cat == "Shopping":
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
         # 6. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
