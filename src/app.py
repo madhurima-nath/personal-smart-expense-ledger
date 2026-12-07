@@ -108,6 +108,11 @@ def send_umami_event(event_name: str, count_pageview: bool = False):
 
 init_session()
 
+if st.session_state["page"] == 1:
+    render_page1(reset_callback=reset_session)
+else:
+    render_page2(reset_callback=reset_session)
+
 if "tracked_open" not in st.session_state:
     st.session_state["tracked_open"] = True
     send_umami_event("app_opened", count_pageview=True)
@@ -118,8 +123,3 @@ if st.session_state["page"] == 2 and "tracked_ledger" not in st.session_state:
         send_umami_event("demo_ledger_viewed")
     else:
         send_umami_event("real_ledger_generated")
-
-if st.session_state["page"] == 1:
-    render_page1(reset_callback=reset_session)
-else:
-    render_page2(reset_callback=reset_session)
