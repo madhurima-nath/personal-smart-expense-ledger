@@ -55,13 +55,15 @@ def _get_geo_lookups():
 
     countries_map = {}
     country_currency_map = {}
+    us_display_name = None
+
     for code, info in raw_countries.items():
         name = info.get("name", "").strip()
         if name:
             countries_map[name] = code
             country_currency_map[name] = info.get("currencycode") or info.get("currency") or "USD"
-
-
+            if code == "US":
+                us_display_name = name
 
     us_states_map = {v["name"]: k for k, v in raw_states.items()}
     us_cities_by_state = {code: [] for code in us_states_map.values()}
@@ -84,8 +86,9 @@ def _get_geo_lookups():
     sorted_us_cities = {k: _dedup_sort(v) for k, v in us_cities_by_state.items()}
     sorted_country_cities = {k: _dedup_sort(v) for k, v in cities_by_country.items()}
 
-    other_countries = sorted([c for c in countries_map.keys() if c != "United States"])
-    ordered_countries = ["United States"] + other_countries if "United States" in countries_map else other_countries
+    other_countries = sorted([c for c in countries_map.keys() if c != us_display_name])
+    ordered_countries = ([us_display_name] + other_countries) if us_display_name else other_countries
+    default_country = us_display_name or (ordered_countries[0] if ordered_countries else "")
 
     return (
         ordered_countries,
@@ -94,6 +97,7 @@ def _get_geo_lookups():
         dict(sorted(us_states_map.items())),
         sorted_us_cities,
         sorted_country_cities,
+        default_country,
     )
 
 
@@ -128,6 +132,27 @@ def _get_demo_metadata():
     return d_city, d_state, filenames, d_months
 
 
+def _on_country_change():
+    st.session_state["home_country"] = st.session_state["country_select"]
+    st.session_state["home_state"] = ""
+    st.session_state["home_city"] = ""
+
+
+def _on_state_change():
+    st.session_state["home_state"] = st.session_state["state_select"]
+    st.session_state["home_city"] = ""
+
+
+def _clear_rejected_uploads():
+    """Resets the file uploader widget and clears rejected upload errors without wiping location selections."""
+    st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+    st.session_state["error_message"] = None
+    st.session_state["raw_dfs"] = []
+    st.session_state["file_count"] = 0
+    st.session_state.pop("_last_upload_sig", None)
+    st.session_state.pop("_last_upload_valid", None)
+    st.session_state.pop("_cached_normalised_df", None)
+
 def render_page1(reset_callback):
     render_header(
         "Combine and analyse transactions across multiple credit and debit cards in one unified ledger."
@@ -141,6 +166,16 @@ def render_page1(reset_callback):
     )
 
     st.write("")
+    (
+        ordered_countries,
+        countries_map,
+        country_currency_map,
+        us_states_map,
+        sorted_us_cities,
+        sorted_country_cities,
+        default_country,
+    ) = _get_geo_lookups()
+
     demo_city_preview, demo_state_preview, demo_filenames, demo_months = _get_demo_metadata()
     col_demo, col_setup = st.columns([1, 1], gap="large")
 
@@ -153,7 +188,7 @@ def render_page1(reset_callback):
             d_country, d_state, d_city = st.columns(3)
             with d_country:
                 st.markdown("Country")
-                st.selectbox("Demo Country", ["United States"], disabled=True, label_visibility="collapsed")
+                st.selectbox("Demo Country", [default_country], disabled=True, label_visibility="collapsed")
             with d_state:
                 st.markdown("State")
                 st.selectbox("Demo State", [demo_state_preview], disabled=True, label_visibility="collapsed")
@@ -174,11 +209,11 @@ def render_page1(reset_callback):
             )
 
             st.write("")
-            if st.button("Demo Expense Ledger", width="stretch"):
+            if st.button("Demo Expense Ledger", use_container_width=True):
                 demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
                 st.session_state["is_demo"] = True
                 st.session_state["ledger_df"] = demo_df
-                st.session_state["home_country"] = "United States"
+                st.session_state["home_country"] = default_country
                 st.session_state["home_city"] = demo_city
                 st.session_state["home_state"] = demo_state
                 st.session_state["currency_symbol"] = "$"
@@ -186,7 +221,7 @@ def render_page1(reset_callback):
                 st.session_state["page"] = 3
                 st.rerun()
 
-    # Right: Combined Location + CSV Upload
+    # Right: Combined Location + CSV/TXT Upload
     with col_setup:
         with st.container(border=True):
             hdr_left, hdr_right = st.columns([3, 1])
@@ -197,20 +232,17 @@ def render_page1(reset_callback):
                     "<div style='text-align: right; padding-top: 0.6rem; color: #EF4444; font-size: 0.85rem; font-weight: 600;'>* Required</div>",
                     unsafe_allow_html=True,
                 )
-            st.caption("Select your home location and upload your card CSV exports.")
+            st.caption("Select your home location and upload your card CSV or TXT exports.")
 
-            (
-                ordered_countries,
-                countries_map,
-                country_currency_map,
-                us_states_map,
-                sorted_us_cities,
-                sorted_country_cities,
-            ) = _get_geo_lookups()
-            current_country = st.session_state.get("home_country") or "United States"
+            current_country = st.session_state.get("home_country") or default_country
+            if current_country not in countries_map:
+                current_country = default_country
+            st.session_state["home_country"] = current_country
+
+            country_code = countries_map.get(current_country, "US")
+            is_us = country_code == "US"
             country_idx = ordered_countries.index(current_country) if current_country in ordered_countries else 0
 
-            is_us = current_country == "United States"
             if is_us:
                 c_country, c_state, c_city = st.columns([1.1, 1, 1.1])
             else:
@@ -223,18 +255,10 @@ def render_page1(reset_callback):
                     "Country",
                     ordered_countries,
                     index=country_idx,
+                    key="country_select",
+                    on_change=_on_country_change,
                     label_visibility="collapsed",
                 )
-
-            if country != st.session_state.get("home_country", "United States"):
-                st.session_state["home_country"] = country
-                st.session_state["home_state"] = ""
-                st.session_state["home_city"] = ""
-                st.rerun()
-
-            st.session_state["home_country"] = country
-            country_code = countries_map.get(country, "US")
-            is_us = country_code == "US"
 
             if is_us and c_state is not None:
                 us_states = [""] + list(us_states_map.keys())
@@ -246,12 +270,10 @@ def render_page1(reset_callback):
                         "State",
                         us_states,
                         index=state_idx,
+                        key="state_select",
+                        on_change=_on_state_change,
                         label_visibility="collapsed",
                     )
-
-                if state != st.session_state.get("home_state", ""):
-                    st.session_state["home_state"] = state
-                    st.session_state["home_city"] = ""
             else:
                 state = ""
                 st.session_state["home_state"] = ""
@@ -267,8 +289,9 @@ def render_page1(reset_callback):
                     )
                     home_city = ""
                 else:
+                    state_code = us_states_map.get(state, "")
                     raw_city_list = (
-                        sorted_us_cities.get(us_states_map[state], [])
+                        sorted_us_cities.get(state_code, [])
                         if is_us
                         else sorted_country_cities.get(country_code, [])
                     )
@@ -306,19 +329,18 @@ def render_page1(reset_callback):
                 f"Display currency: **{active_code} ({active_sym})** — amounts are formatted as-is from your CSV without exchange-rate conversion."
             )
 
-
             st.session_state["home_city"] = home_city
 
             st.write("")
             st.markdown(
-                "Card Transactions CSV(s) <span style='color: #DC2626;'>*</span> "
+                "Card Transactions CSV / TXT <span style='color: #DC2626;'>*</span> "
                 "<span style='color: #64748B; font-size: 0.85rem;'>(up to 12 months)</span>",
                 unsafe_allow_html=True,
             )
             uploader_key = f"csv_uploader_{st.session_state.get('uploader_key', 0)}"
             uploaded_files = st.file_uploader(
-                "Upload CSV files",
-                type=None,
+                "Upload CSV or TXT files",
+                type=["csv", "txt"],
                 accept_multiple_files=True,
                 key=uploader_key,
                 label_visibility="collapsed",
@@ -326,45 +348,61 @@ def render_page1(reset_callback):
 
             valid_normalised_df = None
             if uploaded_files:
-                is_valid, result = validate_uploaded_files(uploaded_files, dayfirst=(not is_us))
-                if not is_valid:
-                    st.session_state["raw_dfs"] = []
-                    st.session_state["file_count"] = 0
-                    if st.session_state.get("error_message") != result:
-                        st.session_state["error_message"] = result
-                        st.rerun()
-                else:
-                    st.session_state["error_message"] = None
-                    st.session_state["is_demo"] = False
-                    st.session_state.pop("demo_previews", None)
-                    st.session_state["raw_dfs"] = result
-                    st.session_state["file_count"] = len(uploaded_files)
+                upload_sig = (tuple((f.name, f.size) for f in uploaded_files), is_us)
+                if st.session_state.get("_last_upload_sig") != upload_sig:
+                    is_valid, result = validate_uploaded_files(uploaded_files, dayfirst=(not is_us))
+                    st.session_state["_last_upload_sig"] = upload_sig
+                    st.session_state["_last_upload_valid"] = is_valid
+                    if is_valid:
+                        st.session_state["error_message"] = None
+                        st.session_state["is_demo"] = False
+                        st.session_state.pop("demo_previews", None)
+                        st.session_state["raw_dfs"] = result
+                        st.session_state["file_count"] = len(uploaded_files)
+                        st.session_state["_cached_normalised_df"] = normalise_ledgers(result)
+                    else:
+                        st.session_state["raw_dfs"] = []
+                        st.session_state["file_count"] = 0
+                        st.session_state["_cached_normalised_df"] = None
+                        if st.session_state.get("error_message") != result:
+                            st.session_state["error_message"] = result
+                            st.rerun()
 
+                if st.session_state.get("_last_upload_valid"):
                     resolved_code = country_currency_map.get(country, "USD")
                     sym = _resolve_currency_symbol(resolved_code)
                     st.session_state["currency_symbol"] = sym
 
-                    valid_normalised_df = normalise_ledgers(result)
+                    valid_normalised_df = st.session_state.get("_cached_normalised_df")
                     min_dt, max_dt, num_months = _summarize_upload_dates(valid_normalised_df)
                     st.caption(
                         f"✅ **{len(uploaded_files)} file(s) ready** · Shown in **{resolved_code} ({sym.strip()})** (no FX conversion) · "
                         f"{min_dt.strftime('%d %b %Y')} to {max_dt.strftime('%d %b %Y')} ({num_months} months)"
                     )
-
+                elif st.session_state.get("error_message"):
+                    st.warning(f"⚠️ {st.session_state['error_message']}")
+                    st.button(
+                        "🔄 Fix / Re-upload Files",
+                        on_click=_clear_rejected_uploads,
+                        use_container_width=True,
+                    )
             else:
                 st.session_state["raw_dfs"] = []
                 st.session_state["file_count"] = 0
+                st.session_state.pop("_last_upload_sig", None)
+                st.session_state.pop("_last_upload_valid", None)
+                st.session_state.pop("_cached_normalised_df", None)
+                if st.session_state.get("error_message"):
+                    st.session_state["error_message"] = None
 
             st.write("")
             btn_col1, btn_col2 = st.columns([1, 2])
             with btn_col1:
-                if st.button("Clear", width="stretch"):
-                    reset_callback()
-                    st.rerun()
+                st.button("Clear", on_click=reset_callback, use_container_width=True)
             with btn_col2:
                 location_ready = bool(st.session_state["home_city"]) and (not is_us or bool(st.session_state["home_state"]))
                 ready = location_ready and valid_normalised_df is not None
-                if st.button("Generate Ledger", type="primary", disabled=not ready, width="stretch"):
+                if st.button("Generate Ledger", type="primary", disabled=not ready, use_container_width=True):
                     categorised_df = categorise_transactions(
                         valid_normalised_df,
                         home_city=st.session_state["home_city"],
@@ -379,7 +417,7 @@ def render_page1(reset_callback):
     with st.container(border=True):
         st.markdown(
             "**To get transactions:** Open each credit or debit card portal, select transactions, "
-            "choose a date range (up to 12 months), and download as CSV. Upload one or multiple files together."
+            "choose a date range (up to 12 months), and download as CSV or TXT. Upload one or multiple files together."
         )
 
     render_footer()
