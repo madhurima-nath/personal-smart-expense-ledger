@@ -14,7 +14,7 @@ st.markdown(
     <style>
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
-        header {visibility: hidden;}
+        [data-testid="stHeader"] {visibility: hidden;}
         iframe[height="1"] {display: none !important;}
         [data-testid="stHeaderActionElements"] {display: none !important;}
         .block-container {
