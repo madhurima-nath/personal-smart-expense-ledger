@@ -343,7 +343,6 @@ concept_keywords = {
         "postage", "shipping", "tax", "dmv", "fine", "penalty", "atm", "wire",
         "venmo", "zelle", "paypal", "cash app"
     ],
-,
 }
 
 fixed_subcategories = {
@@ -547,7 +546,7 @@ def categorise_transactions(
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
         # 6. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
-        if not bank_match and not is_refund and not is_recurring and cat == "Fees & Misc":
+        if not bank_match and not is_refund and not is_recurring and cat == "Shopping":
             dist_miles = _extract_distance_miles(desc_lower, home_info)
             if dist_miles is not None and dist_miles >= 100.0:
                 cat, subcat = "Travel & Vacation", "Travel & Vacation"
