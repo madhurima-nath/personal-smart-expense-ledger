@@ -78,20 +78,28 @@ def reset_session():
 
 
 def send_umami_event(event_name: str, count_pageview: bool = False):
-    auto_track = "true" if count_pageview else "false"
     script_url = "https://cloud." + "umami.is" + "/script.js"
+    pageview_js = (
+        'window.umami.track(props => ({ ...props, url: "/expense-ledger", title: "Personal Smart Expense Ledger" }));'
+        if count_pageview
+        else ""
+    )
     components.html(
         f"""
-        <script defer src="{script_url}"
-                data-website-id="e0004fad-b92d-44a8-ab73-9c4a0a096be5"
-                data-tag="expense-ledger"
-                data-auto-track="{auto_track}"></script>
         <script>
-            window.addEventListener("load", () => {{
+            const s = document.createElement("script");
+            s.defer = true;
+            s.src = "{script_url}";
+            s.setAttribute("data-website-id", "e0004fad-b92d-44a8-ab73-9c4a0a096be5");
+            s.setAttribute("data-tag", "expense-ledger");
+            s.setAttribute("data-auto-track", "false");
+            s.onload = () => {{
                 if (window.umami) {{
+                    {pageview_js}
                     window.umami.track("{event_name}");
                 }}
-            }});
+            }};
+            document.head.appendChild(s);
         </script>
         """,
         height=0,
