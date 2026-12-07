@@ -18,10 +18,8 @@ category_icons = {
     "Fees & Misc": "📎",
 }
 
-
 def _clean_zero(val: float, eps: float = 0.005) -> float:
     return 0.0 if abs(val) < eps else val
-
 
 def _build_source_color_map(sources) -> dict:
     """Generates an unlimited number of distinct, soft pastel hex colors using golden-angle hue spacing."""
@@ -33,9 +31,8 @@ def _build_source_color_map(sources) -> dict:
         color_map[src] = f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
     return color_map
 
-
 def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
-    """Returns {source_label: DataFrame(MerchantLabel, Spend, Count)} for positive spend on each card."""
+    """Returns {source_label: DataFrame(MerchantLabel, Spend)} with clean merchant names."""
     if df.empty or "SourceFile" not in df.columns:
         return {}
 
@@ -44,9 +41,22 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         return {}
 
     def _clean_label(desc: str) -> str:
-        s = re.sub(r"\b(?:store|loc|branch|#)\s*\d+\b", "", str(desc), flags=re.IGNORECASE)
-        s = re.sub(r"\s+\d{3,}$", "", s)
-        s = re.sub(r"\s+", " ", s).strip(" -/*")
+        s = str(desc).strip()
+        s = re.sub(
+            r"\s+\d+\s+[A-Za-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|hwy|floor|fl)\b.*$",
+            "",
+            s,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r"\s+\b(?:usa|us|uk|gb|ca|in|india|au|de|fr|jp)\b\s*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b.*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+\d{5,6}\b.*$", "", s)
+        s = re.sub(r"\s*\*\s*trip\b.*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(?:us)?\d{5,}\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(?:store|loc|branch|#)\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+\d{2,}$", "", s)
+        s = re.sub(r"\.com\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+", " ", s).strip(" -/*,")
         return s.title() if s else str(desc).strip()
 
     spend_df["MerchantLabel"] = spend_df["Description"].map(_clean_label)
@@ -56,7 +66,7 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         sub = spend_df[spend_df["SourceFile"].astype(str).str.strip() == src]
         grouped = (
             sub.groupby("MerchantLabel", as_index=False)
-            .agg(Spend=("Amount", "sum"), Count=("Amount", "count"))
+            .agg(Spend=("Amount", "sum"))
             .sort_values("Spend", ascending=False)
             .head(top_n)
         )
@@ -64,7 +74,6 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         result[clean_src] = grouped
 
     return result
-
 
 def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     out = sub_df.sort_values("Date", ascending=False).copy()
@@ -101,7 +110,6 @@ def render_page2(reset_callback):
     max_date = full_df["Date"].max().date()
     ledger_sig = (len(full_df), min_date, max_date)
 
-    # Only initialize dates when a new ledger loads (prevents resetting calendar mid-navigation)
     if st.session_state.get("_p2_ledger_sig") != ledger_sig:
         st.session_state["_p2_ledger_sig"] = ledger_sig
         st.session_state["p2_applied_start"] = min_date
@@ -141,7 +149,6 @@ def render_page2(reset_callback):
         st.write("")
         st.button("🏠 Home", on_click=reset_callback, width="stretch")
 
-    # Date Range Filter Bar
     days_span = (applied_end - applied_start).days + 1
     day_word = "day" if days_span == 1 else "days"
     m_word = "month" if metrics["num_months"] == 1 else "months"
@@ -271,7 +278,7 @@ def render_page2(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.plotly_chart(fig_bar, width="stretch")
 
     st.write("")
 
@@ -306,7 +313,7 @@ def render_page2(reset_callback):
                 height=330,
                 margin=dict(l=10, r=10, t=10, b=40),
             )
-            st.plotly_chart(fig_donut, use_container_width=True)
+            st.plotly_chart(fig_donut, width="stretch")
 
     with col_merch:
         with st.container(border=True, height=430):
@@ -320,31 +327,44 @@ def render_page2(reset_callback):
                 tabs = st.tabs(tab_names)
                 for tab, card_name in zip(tabs, tab_names):
                     with tab:
-                        m_df = card_merchants[card_name]
-                        max_spend = float(m_df["Spend"].max()) if not m_df.empty else 1.0
-                        max_spend = max(max_spend, 1.0)
+                        m_df = card_merchants[card_name].iloc[::-1].copy()
+                        max_x = float(m_df["Spend"].max()) if not m_df.empty else 100.0
+                        max_x = max(max_x, 10.0)
+                        m_df["BarLabel"] = m_df["Spend"].map(
+                            lambda x: f" {sym}{_clean_zero(x):,.0f}"
+                        )
 
-                        for rank, (_, m_row) in enumerate(m_df.iterrows(), start=1):
-                            m_name = m_row["MerchantLabel"]
-                            m_spend = _clean_zero(float(m_row["Spend"]))
-                            m_count = int(m_row["Count"])
-                            bar_pct = min(100.0, (m_spend / max_spend) * 100.0)
-                            txn_word = "txn" if m_count == 1 else "txns"
-
-                            st.markdown(
-                                f"""
-                                <div style="margin-bottom: 10px;">
-                                    <div style="display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 3px;">
-                                        <span><strong>#{rank}</strong> {m_name} <span style="color: #64748B; font-size: 0.8rem;">({m_count} {txn_word})</span></span>
-                                        <strong>{sym}{m_spend:,.0f}</strong>
-                                    </div>
-                                    <div style="width: 100%; background-color: #E2E8F0; border-radius: 4px; height: 6px; overflow: hidden;">
-                                        <div style="width: {bar_pct:.1f}%; background-color: #0284C7; height: 100%;"></div>
-                                    </div>
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
-                            )
+                        fig_merch = px.bar(
+                            m_df,
+                            x="Spend",
+                            y="MerchantLabel",
+                            orientation="h",
+                            text="BarLabel",
+                            labels={"Spend": "", "MerchantLabel": ""},
+                        )
+                        fig_merch.update_traces(
+                            marker_color="#0284C7",
+                            textposition="outside",
+                            textfont=dict(size=12, color="#0F172A"),
+                            cliponaxis=False,
+                            hovertemplate=f"<b>%{{y}}</b><br>Total: {sym}%{{x:,.0f}}<extra></extra>",
+                        )
+                        fig_merch.update_layout(
+                            height=295,
+                            margin=dict(l=5, r=55, t=5, b=5),
+                            xaxis=dict(
+                                range=[0, max_x * 1.28],
+                                showgrid=False,
+                                showticklabels=False,
+                                zeroline=False,
+                            ),
+                            yaxis=dict(
+                                tickfont=dict(size=12, color="#0F172A"),
+                            ),
+                            plot_bgcolor="rgba(0,0,0,0)",
+                            paper_bgcolor="rgba(0,0,0,0)",
+                        )
+                        st.plotly_chart(fig_merch, width="stretch")
 
     st.write("")
 
