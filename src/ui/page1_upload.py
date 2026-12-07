@@ -209,7 +209,7 @@ def render_page1(reset_callback):
             )
 
             st.write("")
-            if st.button("Demo Expense Ledger", use_container_width=True):
+            if st.button("Demo Expense Ledger", width="stretch"):
                 demo_df, demo_city, demo_state, demo_previews = load_demo_dataset()
                 st.session_state["is_demo"] = True
                 st.session_state["ledger_df"] = demo_df
@@ -384,7 +384,7 @@ def render_page1(reset_callback):
                     st.button(
                         "🔄 Fix / Re-upload Files",
                         on_click=_clear_rejected_uploads,
-                        use_container_width=True,
+                        width="stretch",
                     )
             else:
                 st.session_state["raw_dfs"] = []
@@ -398,11 +398,11 @@ def render_page1(reset_callback):
             st.write("")
             btn_col1, btn_col2 = st.columns([1, 2])
             with btn_col1:
-                st.button("Clear", on_click=reset_callback, use_container_width=True)
+                st.button("Clear", on_click=reset_callback, width="stretch")
             with btn_col2:
                 location_ready = bool(st.session_state["home_city"]) and (not is_us or bool(st.session_state["home_state"]))
                 ready = location_ready and valid_normalised_df is not None
-                if st.button("Generate Ledger", type="primary", disabled=not ready, use_container_width=True):
+                if st.button("Generate Ledger", type="primary", disabled=not ready, width="stretch"):
                     categorised_df = categorise_transactions(
                         valid_normalised_df,
                         home_city=st.session_state["home_city"],
