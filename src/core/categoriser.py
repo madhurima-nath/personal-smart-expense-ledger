@@ -303,7 +303,7 @@ concept_keywords = {
         "metro", "subway", "transit", "rail", "commuter", "bus", "ferry", "tram", "underground", "train"
     ],
     ("Transportation", "Rideshare"): [
-        "rideshare", "taxi", "cab"
+        "rideshare", "taxi", "cab", "uber", "lyft", "bolt", "grab", "ola", "didi", "cabify"
     ],
     ("Transportation", "Car, Gas & Insurance"): [
         "gas station", "fuel", "petrol", "parking", "garage", "toll"
@@ -434,6 +434,21 @@ def _build_consensus_map(df: pd.DataFrame) -> dict:
         consensus[core] = max(set(pairs), key=pairs.count)
     return consensus
 
+def _match_consensus(core_merch: str, consensus_map: dict):
+    """Exact + fuzzy matches a cleaned merchant against cross-card consensus categories."""
+    if not core_merch or not consensus_map:
+        return None
+    if core_merch in consensus_map:
+        return consensus_map[core_merch]
+
+    best_score = 0
+    best_pair = None
+    for known_merch, mapped_pair in consensus_map.items():
+        score = fuzz.token_set_ratio(core_merch, known_merch)
+        if score > best_score and score >= 82:
+            best_score = score
+            best_pair = mapped_pair
+    return best_pair
 
 def _detect_transit_merchants(df: pd.DataFrame) -> set:
     """Identifies local public transit agencies globally via 2+ small fares (<= $20) under Travel/Utilities/Misc."""
@@ -515,7 +530,7 @@ def categorise_transactions(
 
         bank_match = _match_bank_category(bank_cat_lower)
         concept_match = _match_concept_keywords(desc_lower)
-        consensus_match = consensus_map.get(core_merch)
+        consensus_match = _match_consensus(core_merch, consensus_map)
 
         # 1. Behavioral Transit rescue (catches MTA, PATH, TFL, RATP, JR, Metro fares globally)
         if core_merch in transit_merchants:
