@@ -39,10 +39,16 @@ def _error_dialog(error_msg: str):
         """,
         unsafe_allow_html=True,
     )
-    if st.button("Fix / Re-upload", type="primary", width="stretch"):
+    if st.button("Fix / Re-upload", type="primary", use_container_width=True):
         st.session_state["error_message"] = None
         st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
+        st.session_state["raw_dfs"] = []
+        st.session_state["file_count"] = 0
+        st.session_state.pop("_last_upload_sig", None)
+        st.session_state.pop("_last_upload_valid", None)
+        st.session_state.pop("_cached_normalised_df", None)
         st.rerun()
+
 
 def render_floating_error():
     """Displays a floating curved red error modal over a dimmed background when triggered."""
