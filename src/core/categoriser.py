@@ -244,14 +244,19 @@ bank_category_map = {
     "grocer": ("Groceries", "Groceries"),
     "groceries": ("Groceries", "Groceries"),
     "supermarket": ("Groceries", "Groceries"),
+    "annual fee": ("Fees & Misc", "Fees & Misc"),
+    "membership fee": ("Fees & Misc", "Fees & Misc"),
+    "fees & adjustments": ("Fees & Misc", "Fees & Misc"),
+    "fee": ("Fees & Misc", "Fees & Misc"),
+    "insurance": ("Fees & Misc", "Fees & Misc"),
     "subscription": ("Subscriptions & Installments", "Subscriptions & Memberships"),
     "membership": ("Subscriptions & Installments", "Subscriptions & Memberships"),
-    "gas": ("Transportation", "Car, Gas & Insurance"),
-    "fuel": ("Transportation", "Car, Gas & Insurance"),
-    "automotive": ("Transportation", "Car, Gas & Insurance"),
+    "gas": ("Transportation", "Gas & Car Insurance"),
+    "fuel": ("Transportation", "Gas & Car Insurance"),
+    "automotive": ("Transportation", "Gas & Car Insurance"),
     "transportation": ("Transportation", "Public Transit"),
     "transit": ("Transportation", "Public Transit"),
-    "parking": ("Transportation", "Car, Gas & Insurance"),
+    "parking": ("Transportation", "Gas & Car Insurance"),
     "entertainment": ("Shopping", "Entertainment"),
     "arts": ("Shopping", "Entertainment"),
     "recreation": ("Shopping", "Entertainment"),
@@ -259,7 +264,6 @@ bank_category_map = {
     "health & wellness": ("Shopping", "Health & Medical"),
     "medical": ("Shopping", "Health & Medical"),
     "pharmacy": ("Shopping", "Health & Medical"),
-    "insurance": ("Housing & Utilities", "Utilities"),
     "bills & utilities": ("Housing & Utilities", "Utilities"),
     "bills and utilities": ("Housing & Utilities", "Utilities"),
     "utilities": ("Housing & Utilities", "Utilities"),
@@ -279,8 +283,6 @@ bank_category_map = {
     "services": ("Shopping", "Shopping"),
     "professional services": ("Shopping", "Shopping"),
     "education": ("Shopping", "Shopping"),
-    "fee": ("Fees & Misc", "Fees & Misc"),
-    "fees & adjustments": ("Fees & Misc", "Fees & Misc"),
 }
 
 vague_bank_categories = {
@@ -299,14 +301,20 @@ vague_bank_categories = {
 }
 
 concept_keywords = {
+    ("Fees & Misc", "Fees & Misc"): [
+        "annual fee", "membership fee", "annual membership", "card fee",
+        "foreign transaction fee", "late fee", "overdraft", "interest",
+        "insurance", "postage", "shipping", "tax", "dmv", "fine", "penalty",
+        "atm", "wire", "venmo", "zelle", "paypal", "cash app"
+    ],
     ("Transportation", "Public Transit"): [
         "metro", "subway", "transit", "rail", "commuter", "bus", "ferry", "tram", "underground", "train"
     ],
     ("Transportation", "Rideshare"): [
         "rideshare", "taxi", "cab", "uber", "lyft", "bolt", "grab", "ola", "didi", "cabify"
     ],
-    ("Transportation", "Car, Gas & Insurance"): [
-        "gas station", "fuel", "petrol", "parking", "garage", "toll"
+    ("Transportation", "Gas & Car Insurance"): [
+        "gas station", "fuel", "petrol", "parking", "garage", "toll", "car insurance", "auto insurance"
     ],
     ("Travel & Vacation", "Travel & Vacation"): [
         "airline", "airlines", "airways", "airport", "hotel", "lodging", "resort", "car rental", "cruise", "hostel"
@@ -315,7 +323,7 @@ concept_keywords = {
         "rent", "apartment", "mortgage"
     ],
     ("Housing & Utilities", "Utilities"): [
-        "insurance", "electric bill", "electricity", "water bill", "gas utility", "internet", "wireless", "telecom", "broadband"
+        "electric bill", "electricity", "water bill", "gas utility", "internet", "wireless", "telecom", "broadband"
     ],
     ("Groceries", "Groceries"): [
         "grocery", "groceries", "supermarket", "supermkt", "hypermarket", "produce", "butcher", "greengrocer", "food mart", "fresh market"
@@ -328,7 +336,7 @@ concept_keywords = {
         "subscription", "membership", "recurring"
     ],
     ("Subscriptions & Installments", "Installments & Interest"): [
-        "installment", "interest charge"
+        "installment"
     ],
     ("Shopping", "Entertainment"): [
         "concert", "opera", "symphony", "philharmonic", "ballet", "theatre",
@@ -338,12 +346,6 @@ concept_keywords = {
         "pharmacy", "drugstore", "chemist", "dental", "dentist", "medical", "hospital",
         "clinic", "urgent care", "optometry", "vision", "doctor"
     ],
-    ("Fees & Misc", "Fees & Misc"): [
-        "annual fee", "membership fee", "card fee", "foreign transaction fee",
-        "late fee", "overdraft", "postage", "shipping", "tax",
-        "dmv", "fine", "penalty", "atm", "wire", "venmo", "zelle", "paypal", "cash app"
-    ],
-    
 }
 
 fixed_subcategories = {
@@ -559,6 +561,9 @@ def categorise_transactions(
         # 4. Unmatched normal card purchases default to Shopping
         else:
             cat, subcat = "Shopping", "Shopping"
+
+        if concept_match == ("Fees & Misc", "Fees & Misc") and re.search(r"\b(?:annual|membership|card|late|overdraft|foreign)\s+(?:membership\s+)?fee\b", desc_lower):
+            cat, subcat = "Fees & Misc", "Fees & Misc"
 
         # 5. Refine generic Transportation ("Public Transit") into Rideshare or Car/Gas when description specifies it
         if cat == "Transportation" and concept_match and concept_match[0] == "Transportation":
