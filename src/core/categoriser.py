@@ -339,8 +339,11 @@ concept_keywords = {
         "clinic", "urgent care", "optometry", "vision", "doctor"
     ],
     ("Fees & Misc", "Fees & Misc"): [
-        "annual fee", "foreign transaction fee", "late fee", "postage", "shipping"
+        "annual fee", "foreign transaction fee", "late fee", "overdraft", "interest",
+        "postage", "shipping", "tax", "dmv", "fine", "penalty", "atm", "wire",
+        "venmo", "zelle", "paypal", "cash app"
     ],
+,
 }
 
 fixed_subcategories = {
@@ -537,7 +540,7 @@ def categorise_transactions(
             cat, subcat = concept_match
         # 4. Ambiguous / unmatched rows default to Fees & Misc
         else:
-            cat, subcat = "Fees & Misc", "Fees & Misc"
+            cat, subcat = "Shopping", "Shopping"
 
         # 5. True Subscriptions: exact same spend amount repeated across 2+ months
         if is_recurring and not is_refund and cat in {"Shopping", "Fees & Misc"}:
