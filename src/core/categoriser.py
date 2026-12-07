@@ -563,10 +563,10 @@ def categorise_transactions(
         if is_recurring and not is_refund and cat == "Shopping":
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-        # 8. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
+        # 8. Global out-of-town travel (>= 100 km / ~62.14 miles) ONLY when BankCategory was missing/vague
         if not bank_match and not is_refund and not is_recurring and cat == "Shopping":
             dist_miles = _extract_distance_miles(desc_lower, home_info)
-            if dist_miles is not None and dist_miles >= 100.0:
+            if dist_miles is not None and dist_miles >= 62.14:
                 cat, subcat = "Travel & Vacation", "Travel & Vacation"
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat not in {"Travel & Vacation", "Transportation"})
