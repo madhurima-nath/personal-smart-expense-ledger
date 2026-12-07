@@ -136,10 +136,11 @@ def _extract_distance_miles(desc_lower: str, home_info, city_index: dict):
     home_lat, home_lon, country_code, _ = home_info
 
     cleaned = re.sub(
-        r"\b\d+\s+(?:[nsew]\s+)?[a-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b",
-        " ",
-        desc_lower,
+    r"\b\d+\s+(?:[nsew]\s+)?(?:\S+\s+){1,4}(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b",
+    " ",
+    desc_lower,
     )
+
     cleaned = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", cleaned)
     cleaned = _country_tokens_re.sub(" ", cleaned)
 
@@ -278,9 +279,9 @@ def _clean_merchant_core(desc: str) -> str:
     s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", s)
     s = re.sub(r"\b(?:return|refund|reversal)\b", " ", s)
     s = re.sub(
-        r"\b\d+\s+(?:[nsew]\s+)?[a-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b.*",
-        " ",
-        s,
+    r"\b\d+\s+(?:[nsew]\s+)?(?:\S+\s+){1,4}(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|pl|place|ct|court)\b.*",
+    " ",
+    s,
     )
     s = _country_tokens_re.sub(" ", s)
     s = re.sub(r"\d+", " ", s)
