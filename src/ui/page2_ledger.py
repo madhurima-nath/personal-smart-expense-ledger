@@ -53,7 +53,7 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
         return display_df.style.apply(_tint_row, axis=1)
 
     return out[["Date", "Description", "Amount"]]
-
+    
 
 def render_page2(reset_callback):
     raw_df = st.session_state.get("ledger_df")
@@ -67,20 +67,15 @@ def render_page2(reset_callback):
 
     min_date = full_df["Date"].min().date()
     max_date = full_df["Date"].max().date()
+    ledger_sig = (len(full_df), min_date, max_date)
 
-    # Initialize or clamp applied & pending dates strictly within the uploaded file window
-    for key, default_val in [
-        ("p2_applied_start", min_date),
-        ("p2_applied_end", max_date),
-        ("p2_input_start", min_date),
-        ("p2_input_end", max_date),
-    ]:
-        if key not in st.session_state or st.session_state[key] < min_date or st.session_state[key] > max_date:
-            st.session_state[key] = default_val
-
-    # Ensure pending 'To' date can never sit before 'From' date
-    if st.session_state["p2_input_end"] < st.session_state["p2_input_start"]:
-        st.session_state["p2_input_end"] = st.session_state["p2_input_start"]
+    # Only initialize dates when a new ledger is loaded (prevents resetting calendar mid-navigation)
+    if st.session_state.get("_p2_ledger_sig") != ledger_sig:
+        st.session_state["_p2_ledger_sig"] = ledger_sig
+        st.session_state["p2_applied_start"] = min_date
+        st.session_state["p2_applied_end"] = max_date
+        st.session_state["p2_input_start"] = min_date
+        st.session_state["p2_input_end"] = max_date
 
     def _reset_dates():
         st.session_state["p2_input_start"] = min_date
@@ -109,14 +104,16 @@ def render_page2(reset_callback):
         st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} {month_word}")
     with col_home:
         st.write("")
-        if st.button("🏠 Home", use_container_width=True):
-            reset_callback()
-            st.rerun()
+        st.button("🏠 Home", on_click=reset_callback, use_container_width=True)
 
-    # Date Range Filter Bar (bounded strictly to uploaded files' min_date..max_date)
+
+     # Date Range Filter Bar
     days_span = (applied_end - applied_start).days + 1
     day_word = "day" if days_span == 1 else "days"
     m_word = "month" if metrics["num_months"] == 1 else "months"
+
+    cal_min = min_date.replace(day=1)
+    cal_max = (pd.Timestamp(max_date) + pd.offsets.MonthEnd(0)).date()
 
     with st.container(border=True):
         f_info, f_from, f_to, f_apply, f_reset = st.columns([2.2, 1.5, 1.5, 0.9, 0.9], vertical_alignment="bottom")
@@ -126,24 +123,26 @@ def render_page2(reset_callback):
         with f_from:
             pending_start = st.date_input(
                 "From",
-                min_value=min_date,
-                max_value=max_date,
+                min_value=cal_min,
+                max_value=cal_max,
                 format="YYYY/MM/DD",
                 key="p2_input_start",
             )
         with f_to:
             pending_end = st.date_input(
                 "To",
-                min_value=pending_start,
-                max_value=max_date,
+                min_value=cal_min,
+                max_value=cal_max,
                 format="YYYY/MM/DD",
                 key="p2_input_end",
             )
         with f_apply:
             has_unapplied = (pending_start != applied_start) or (pending_end != applied_end)
             if st.button("Apply", type="primary", disabled=not has_unapplied, use_container_width=True):
-                st.session_state["p2_applied_start"] = pending_start
-                st.session_state["p2_applied_end"] = pending_end
+                clamped_start = max(min_date, min(pending_start, max_date))
+                clamped_end = max(clamped_start, min(pending_end, max_date))
+                st.session_state["p2_applied_start"] = clamped_start
+                st.session_state["p2_applied_end"] = clamped_end
                 st.rerun()
         with f_reset:
             is_filtered = (applied_start != min_date) or (applied_end != max_date) or has_unapplied
@@ -357,8 +356,6 @@ def render_page2(reset_callback):
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
     with col_btn:
-        if st.button("Start Over", use_container_width=True):
-            reset_callback()
-            st.rerun()
+        st.button("Start Over", on_click=reset_callback, use_container_width=True)
 
     render_footer()
