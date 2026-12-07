@@ -77,19 +77,40 @@ def reset_session():
     st.session_state["uploader_key"] = next_uploader_key
 
 
-init_session()
-
-if "umami_tracked" not in st.session_state:
-    st.session_state["umami_tracked"] = True
+def send_umami_event(event_name: str, count_pageview: bool = False):
+    auto_track = "true" if count_pageview else "false"
     components.html(
-        """
-        <script defer src="https://cloud.umami.is/script.js"
+        f"""
+        <script defer src="https://umami.is"
                 data-website-id="e0004fad-b92d-44a8-ab73-9c4a0a096be5"
-                data-tag="expense-ledger"></script>
+                data-tag="expense-ledger"
+                data-auto-track="{auto_track}"></script>
+        <script>
+            window.addEventListener("load", () => {{
+                if (window.umami) {{
+                    window.umami.track("{event_name}");
+                }}
+            }});
+        </script>
         """,
         height=0,
     )
 
+
+init_session()
+
+# 1. Track initial link click / app open (once per session)
+if "tracked_open" not in st.session_state:
+    st.session_state["tracked_open"] = True
+    send_umami_event("app_opened", count_pageview=True)
+
+# 2. Track when user reaches the result ledger (Page 2), distinguishing demo vs. real CSV
+if st.session_state["page"] == 2 and "tracked_ledger" not in st.session_state:
+    st.session_state["tracked_ledger"] = True
+    if st.session_state.get("is_demo"):
+        send_umami_event("demo_ledger_viewed")
+    else:
+        send_umami_event("real_ledger_generated")
 
 if st.session_state["page"] == 1:
     render_page1(reset_callback=reset_session)
