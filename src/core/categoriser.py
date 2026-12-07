@@ -363,17 +363,15 @@ def categorise_transactions(
     home_state: str,
     home_country: str = "United States",
 ) -> pd.DataFrame:
-    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Distant-City Fallback."""
+    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Recurring Promotion -> Distant-City Fallback."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
     distant_city_regex = _build_distant_city_pattern(home_city, home_state, home_country=home_country, min_miles=100.0)
 
-    # First pass: classify every row normally
     categories = []
     subcategories = []
     is_fixed_flags = []
-    matched_banks = []
 
     for _, row in result.iterrows():
         desc_lower = str(row["Description"]).lower()
@@ -396,6 +394,11 @@ def categorise_transactions(
         else:
             (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
 
+            # If bank category was vague ("Other"/"Others"/"Misc"/blank) and merchant recurs across months, classify as Subscription
+            is_vague_bank = (not bank_cat_lower) or any(v in bank_cat_lower for v in vague_bank_categories)
+            if is_recurring and not is_refund and is_vague_bank and cat in {"Shopping", "Fees & Misc"}:
+                cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
+
             # Never trigger distant-city travel detection on refunds/returns
             if not is_refund and not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
                 desc_no_streets = re.sub(
@@ -410,7 +413,6 @@ def categorise_transactions(
         categories.append(cat)
         subcategories.append(subcat)
         is_fixed_flags.append(fixed)
-        matched_banks.append(matched_from_bank)
 
     result["Category"] = categories
     result["SubCategory"] = subcategories
