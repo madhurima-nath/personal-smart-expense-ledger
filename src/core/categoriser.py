@@ -339,6 +339,151 @@ fixed_subcategories = {
     "installments & interest",
 }
 
+def _clean_merchant_core(desc: str) -> str:
+    """Extracts core merchant identity universally by stripping return tags, postal codes, country tokens, and digits."""
+    s = str(desc).lower()
+    s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", s)
+    s = re.sub(r"\b(?:return|refund|reversal)\b", " ", s)
+    s = re.sub(r"\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b", " ", s)
+    s = _country_tokens_re.sub(" ", s)
+    s = re.sub(r"\d+", " ", s)
+    s = re.sub(r"[_\-*/]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _match_bank_category(bank_cat_lower: str):
+    """Exact + word-boundary + fuzzy matches bank-supplied category against bank_category_map."""
+    if not bank_cat_lower:
+        return None
+    if any(bank_cat_lower == v or v in bank_cat_lower.split() for v in vague_bank_categories):
+        return None
+
+    if bank_cat_lower in bank_category_map:
+        return bank_category_map[bank_cat_lower]
+
+    for bank_kw, mapped_pair in bank_category_map.items():
+        if re.search(r"\b" + re.escape(bank_kw) + r"\b", bank_cat_lower):
+            return mapped_pair
+
+    best_score = 0
+    best_pair = None
+    for bank_kw, mapped_pair in bank_category_map.items():
+        score = fuzz.WRatio(bank_kw, bank_cat_lower)
+        if score > best_score and score >= 82:
+            best_score = score
+            best_pair = mapped_pair
+    return best_pair
+
+
+def _match_concept_keywords(desc_lower: str):
+    """Word-boundary + fuzzy matching on separator-normalized transaction descriptions."""
+    normalized_desc = re.sub(r"[_\-*/]+", " ", desc_lower)
+
+    for (cat, subcat), keywords in concept_keywords.items():
+        for kw in keywords:
+            if re.search(r"\b" + re.escape(kw) + r"\b", normalized_desc):
+                return cat, subcat
+
+    best_score = 0
+    best_pair = None
+    for (cat, subcat), keywords in concept_keywords.items():
+        for kw in keywords:
+            if len(kw) < 5:
+                continue
+            score = fuzz.partial_ratio(kw, normalized_desc)
+            if score > best_score and score >= 88:
+                best_score = score
+                best_pair = (cat, subcat)
+    return best_pair
+
+
+def _build_consensus_map(df: pd.DataFrame) -> dict:
+    """Propagates specific BankCategory matches (e.g. Groceries) across cards for the same cleaned merchant."""
+    specific_buckets = {
+        "Groceries",
+        "Restaurants & Dining",
+        "Transportation",
+        "Housing & Utilities",
+        "Subscriptions & Installments",
+    }
+    votes = {}
+    for _, row in df[df["Amount"] > 0].iterrows():
+        core = _clean_merchant_core(row["Description"])
+        if len(core) < 3:
+            continue
+        bank_cat = str(row.get("BankCategory", "")).strip().lower()
+        mapped = _match_bank_category(bank_cat)
+        if mapped and mapped[0] in specific_buckets:
+            votes.setdefault(core, []).append(mapped)
+
+    consensus = {}
+    for core, pairs in votes.items():
+        consensus[core] = max(set(pairs), key=pairs.count)
+    return consensus
+
+
+def _match_consensus(core_merch: str, consensus_map: dict):
+    """Exact + fuzzy matches a cleaned merchant against cross-card consensus categories."""
+    if not core_merch or not consensus_map:
+        return None
+    if core_merch in consensus_map:
+        return consensus_map[core_merch]
+
+    best_score = 0
+    best_pair = None
+    for known_merch, mapped_pair in consensus_map.items():
+        score = fuzz.token_set_ratio(core_merch, known_merch)
+        if score > best_score and score >= 82:
+            best_score = score
+            best_pair = mapped_pair
+    return best_pair
+
+
+def _detect_transit_merchants(df: pd.DataFrame) -> set:
+    """Identifies local public transit agencies globally using relative fare size (works in any currency)."""
+    temp = df[df["Amount"] > 0].copy()
+    if temp.empty:
+        return set()
+    max_fare = float(temp["Amount"].quantile(0.35))
+    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
+    transit_merchants = set()
+
+    for merch, grp in temp.groupby("CleanMerch"):
+        if len(merch) < 2 or len(grp) < 2:
+            continue
+        if grp["Amount"].median() > max_fare:
+            continue
+        if _match_concept_keywords(merch) in {("Transportation", "Rideshare"), ("Transportation", "Gas & Car Insurance")}:
+            continue
+        mapped_cats = {
+            (_match_bank_category(str(bc).strip().lower()) or ("Fees & Misc", "Fees & Misc"))[0]
+            for bc in grp["BankCategory"].fillna("")
+        }
+        if mapped_cats.issubset({"Travel & Vacation", "Housing & Utilities", "Fees & Misc"}):
+            transit_merchants.add(merch)
+
+    return transit_merchants
+
+
+def _detect_recurring_merchants(df: pd.DataFrame, transit_merchants: set) -> set:
+    """Identifies merchants billing the exact same positive spend amount across 2+ different months (excluding transit)."""
+    temp = df[df["Amount"] > 0].copy()
+    if temp.empty:
+        return set()
+    temp["Month"] = temp["Date"].dt.to_period("M")
+    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
+    temp["ExactAmt"] = temp["Amount"].astype(float).round(2)
+
+    recurring = set()
+    for (merch, amt), grp in temp.groupby(["CleanMerch", "ExactAmt"]):
+        if not merch or amt <= 0 or merch in transit_merchants:
+            continue
+        if grp["Month"].nunique() >= 2:
+            recurring.add(merch)
+
+    return recurring
+
+
 def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
