@@ -1,4 +1,5 @@
 import colorsys
+import re
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -33,6 +34,38 @@ def _build_source_color_map(sources) -> dict:
     return color_map
 
 
+def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
+    """Returns {source_label: DataFrame(MerchantLabel, Spend, Count)} for positive spend on each card."""
+    if df.empty or "SourceFile" not in df.columns:
+        return {}
+
+    spend_df = df[df["Amount"] > 0].copy()
+    if spend_df.empty:
+        return {}
+
+    def _clean_label(desc: str) -> str:
+        s = re.sub(r"\b(?:store|loc|branch|#)\s*\d+\b", "", str(desc), flags=re.IGNORECASE)
+        s = re.sub(r"\s+\d{3,}$", "", s)
+        s = re.sub(r"\s+", " ", s).strip(" -/*")
+        return s.title() if s else str(desc).strip()
+
+    spend_df["MerchantLabel"] = spend_df["Description"].map(_clean_label)
+    result = {}
+
+    for src in sorted(spend_df["SourceFile"].dropna().astype(str).str.strip().unique()):
+        sub = spend_df[spend_df["SourceFile"].astype(str).str.strip() == src]
+        grouped = (
+            sub.groupby("MerchantLabel", as_index=False)
+            .agg(Spend=("Amount", "sum"), Count=("Amount", "count"))
+            .sort_values("Spend", ascending=False)
+            .head(top_n)
+        )
+        clean_src = re.sub(r"\.(?:csv|txt)$", "", src, flags=re.IGNORECASE)
+        result[clean_src] = grouped
+
+    return result
+
+
 def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     out = sub_df.sort_values("Date", ascending=False).copy()
     out["Date"] = out["Date"].dt.strftime("%d %b %Y")
@@ -53,7 +86,6 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
         return display_df.style.apply(_tint_row, axis=1)
 
     return out[["Date", "Description", "Amount"]]
-    
 
 def render_page2(reset_callback):
     raw_df = st.session_state.get("ledger_df")
@@ -69,13 +101,16 @@ def render_page2(reset_callback):
     max_date = full_df["Date"].max().date()
     ledger_sig = (len(full_df), min_date, max_date)
 
-    # Only initialize dates when a new ledger is loaded (prevents resetting calendar mid-navigation)
+    # Only initialize dates when a new ledger loads (prevents resetting calendar mid-navigation)
     if st.session_state.get("_p2_ledger_sig") != ledger_sig:
         st.session_state["_p2_ledger_sig"] = ledger_sig
         st.session_state["p2_applied_start"] = min_date
         st.session_state["p2_applied_end"] = max_date
         st.session_state["p2_input_start"] = min_date
         st.session_state["p2_input_end"] = max_date
+
+    if st.session_state["p2_input_end"] < st.session_state["p2_input_start"]:
+        st.session_state["p2_input_end"] = st.session_state["p2_input_start"]
 
     def _reset_dates():
         st.session_state["p2_input_start"] = min_date
@@ -106,8 +141,7 @@ def render_page2(reset_callback):
         st.write("")
         st.button("🏠 Home", on_click=reset_callback, use_container_width=True)
 
-
-     # Date Range Filter Bar
+    # Date Range Filter Bar
     days_span = (applied_end - applied_start).days + 1
     day_word = "day" if days_span == 1 else "days"
     m_word = "month" if metrics["num_months"] == 1 else "months"
@@ -131,7 +165,7 @@ def render_page2(reset_callback):
         with f_to:
             pending_end = st.date_input(
                 "To",
-                min_value=cal_min,
+                min_value=pending_start,
                 max_value=cal_max,
                 format="YYYY/MM/DD",
                 key="p2_input_end",
@@ -170,7 +204,11 @@ def render_page2(reset_callback):
             st.metric("Total Net Spend", f"{sym}{_clean_zero(metrics['total_net_spend']):,.0f}")
     with r1_c2:
         with st.container(border=True):
-            st.metric("Core Monthly Avg", f"{sym}{_clean_zero(metrics['monthly_routine_avg']):,.0f}")
+            st.metric(
+                "Core Monthly Avg (Excl. Travel)",
+                f"{sym}{_clean_zero(metrics['monthly_routine_avg']):,.0f}",
+                help="Average monthly spend after excluding Travel & Vacation expenses.",
+            )
     with r1_c3:
         with st.container(border=True):
             st.metric("Travel & Vacation", f"{sym}{_clean_zero(metrics['travel_total']):,.0f}")
@@ -237,11 +275,11 @@ def render_page2(reset_callback):
 
     st.write("")
 
-    # 3. Spend Composition Side-by-Side (Category Share Doughnut + Fixed vs. Variable Spend)
-    col_pie, col_split = st.columns([1, 1], gap="large")
+    # 3. Spend Composition Side-by-Side (Category Share Doughnut + Top 5 Merchants by Card)
+    col_pie, col_merch = st.columns([1, 1], gap="large")
 
     with col_pie:
-        with st.container(border=True, height=410):
+        with st.container(border=True, height=430):
             st.subheader("Spend Share by Category")
             fig_donut = px.pie(
                 metrics["donut_df"],
@@ -265,53 +303,48 @@ def render_page2(reset_callback):
                     x=0.5,
                     font=dict(size=11),
                 ),
-                height=320,
+                height=330,
                 margin=dict(l=10, r=10, t=10, b=40),
             )
             st.plotly_chart(fig_donut, use_container_width=True)
 
-    with col_split:
-        with st.container(border=True, height=410):
-            st.subheader("Fixed vs. Variable Spend")
-            fixed_amt = _clean_zero(metrics["fixed_total"])
-            var_amt = _clean_zero(metrics["variable_total"])
-            fixed_pct = max(0.0, _clean_zero(metrics["fixed_pct"], eps=0.05))
-            var_pct = max(0.0, _clean_zero(metrics["variable_pct"], eps=0.05))
+    with col_merch:
+        with st.container(border=True, height=430):
+            st.subheader("Top 5 Merchants by Card")
+            card_merchants = _top_merchants_by_card(df, top_n=5)
 
-            st.write("")
-            st.markdown(
-                f"""
-                <div style="width: 100%; background-color: #E2E8F0; border-radius: 8px; overflow: hidden; display: flex; height: 28px; margin-bottom: 36px;">
-                    <div style="width: {fixed_pct:.1f}%; background-color: #1E3A8A; height: 100%;"></div>
-                    <div style="width: {var_pct:.1f}%; background-color: #38BDF8; height: 100%;"></div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            if not card_merchants:
+                st.info("No merchant spend available for this period.")
+            else:
+                tab_names = list(card_merchants.keys())
+                tabs = st.tabs(tab_names)
+                for tab, card_name in zip(tabs, tab_names):
+                    with tab:
+                        m_df = card_merchants[card_name]
+                        max_spend = float(m_df["Spend"].max()) if not m_df.empty else 1.0
+                        max_spend = max(max_spend, 1.0)
 
-            s1, s2 = st.columns(2, gap="medium")
-            with s1:
-                st.markdown(
-                    "<span style='display:inline-block;width:11px;height:11px;background-color:#1E3A8A;border-radius:2px;margin-right:6px;'></span>"
-                    "<strong>Fixed / Recurring</strong>",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>{sym}{fixed_amt:,.0f}</div>",
-                    unsafe_allow_html=True,
-                )
-                st.write(f"{fixed_pct:.0f}% of total spend")
-            with s2:
-                st.markdown(
-                    "<span style='display:inline-block;width:11px;height:11px;background-color:#38BDF8;border-radius:2px;margin-right:6px;'></span>"
-                    "<strong>Variable / Everyday</strong>",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    f"<div style='font-size: 2rem; font-weight: 600; margin: 8px 0;'>{sym}{var_amt:,.0f}</div>",
-                    unsafe_allow_html=True,
-                )
-                st.write(f"{var_pct:.0f}% of total spend")
+                        for rank, (_, m_row) in enumerate(m_df.iterrows(), start=1):
+                            m_name = m_row["MerchantLabel"]
+                            m_spend = _clean_zero(float(m_row["Spend"]))
+                            m_count = int(m_row["Count"])
+                            bar_pct = min(100.0, (m_spend / max_spend) * 100.0)
+                            txn_word = "txn" if m_count == 1 else "txns"
+
+                            st.markdown(
+                                f"""
+                                <div style="margin-bottom: 10px;">
+                                    <div style="display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 3px;">
+                                        <span><strong>#{rank}</strong> {m_name} <span style="color: #64748B; font-size: 0.8rem;">({m_count} {txn_word})</span></span>
+                                        <strong>{sym}{m_spend:,.0f}</strong>
+                                    </div>
+                                    <div style="width: 100%; background-color: #E2E8F0; border-radius: 4px; height: 6px; overflow: hidden;">
+                                        <div style="width: {bar_pct:.1f}%; background-color: #0284C7; height: 100%;"></div>
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
 
     st.write("")
 
