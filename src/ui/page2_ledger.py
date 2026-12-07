@@ -32,35 +32,71 @@ def _build_source_color_map(sources) -> dict:
     return color_map
 
 def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
-    """Returns {source_label: DataFrame(MerchantLabel, Spend)} with clean merchant names."""
+    """Returns {source_label: DataFrame(MerchantLabel, Spend)} in ALL CAPS with returns matched and subtracted."""
     if df.empty or "SourceFile" not in df.columns:
         return {}
 
-    spend_df = df[df["Amount"] > 0].copy()
-    if spend_df.empty:
-        return {}
+    net_df = df.copy()
 
     def _clean_label(desc: str) -> str:
         s = str(desc).strip()
-        s = re.sub(
-            r"\s+\d+\s+[A-Za-z0-9\s]+?\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|hwy|floor|fl)\b.*$",
-            "",
-            s,
-            flags=re.IGNORECASE,
-        )
-        s = re.sub(r"\s+\b(?:usa|us|uk|gb|ca|in|india|au|de|fr|jp)\b\s*$", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s+\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b.*$", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s+\d{5,6}\b.*$", "", s)
-        s = re.sub(r"\s*\*\s*trip\b.*$", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b(?:us)?\d{5,}\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b(?:store|loc|branch|#)\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s+\d{2,}$", "", s)
-        s = re.sub(r"\.com\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s+", " ", s).strip(" -/*,")
-        return s.title() if s else str(desc).strip()
+        # 1. Strip return/refund tags
+        s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"[-–—]\s*(?:return|refund|credit|reversal)\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(?:return|refund|reversal)\b", "", s, flags=re.IGNORECASE)
 
-    spend_df["MerchantLabel"] = spend_df["Description"].map(_clean_label)
+        # 2. Strip store numbers, branch codes, suite/unit numbers, and order IDs
+        s = re.sub(r"\s*\*\s*trip\b.*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(?:store|loc|location|branch|unit|ste|suite|ll|fl|floor)\s*#?\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"#\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b(?:us)?\d{4,}\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\b\d{3,}\b", "", s)
+
+        # 3. Clean punctuation and return ALL CAPS
+        s = re.sub(r"\.com\b", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+", " ", s).strip(" -/*,:")
+        return s.upper() if s else str(desc).strip().upper()
+
+    net_df["MerchantLabel"] = net_df["Description"].map(_clean_label)
     result = {}
+
+    for src in sorted(net_df["SourceFile"].dropna().astype(str).str.strip().unique()):
+        sub = net_df[net_df["SourceFile"].astype(str).str.strip() == src].copy()
+
+        # Sum positive purchases per merchant first
+        pos_totals = (
+            sub[sub["Amount"] > 0]
+            .groupby("MerchantLabel")["Amount"]
+            .sum()
+            .to_dict()
+        )
+
+        # Subtract negative return/refund rows, matching by exact label or shared brand prefix
+        for _, r_row in sub[sub["Amount"] < 0].iterrows():
+            r_label = r_row["MerchantLabel"]
+            r_amt = float(r_row["Amount"])  # negative
+            if r_label in pos_totals:
+                pos_totals[r_label] += r_amt
+            else:
+                r_words = [w for w in r_label.split() if len(w) >= 3]
+                if r_words:
+                    first_word = r_words[0]
+                    candidates = [k for k in pos_totals if first_word in k.split()]
+                    if candidates:
+                        best_k = max(candidates, key=lambda k: pos_totals[k])
+                        pos_totals[best_k] += r_amt
+
+        rows = [
+            {"MerchantLabel": k, "Spend": v}
+            for k, v in pos_totals.items()
+            if v > 0.005
+        ]
+        if rows:
+            grouped = pd.DataFrame(rows).sort_values("Spend", ascending=False).head(top_n)
+            clean_src = re.sub(r"\.(?:csv|txt)$", "", src, flags=re.IGNORECASE)
+            result[clean_src] = grouped
+
+    return result
 
     for src in sorted(spend_df["SourceFile"].dropna().astype(str).str.strip().unique()):
         sub = spend_df[spend_df["SourceFile"].astype(str).str.strip() == src]
