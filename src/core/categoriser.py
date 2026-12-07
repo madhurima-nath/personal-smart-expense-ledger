@@ -42,6 +42,7 @@ travel_merchants = [
     "airport"
 ]
 
+
 def _load_geo_data():
     data_dir = Path(__file__).resolve().parent.parent / "data"
     cities_file = data_dir / "cities5000.json"
@@ -61,7 +62,6 @@ _all_cities, _raw_us_states, _raw_countries = _load_geo_data()
 _us_states_by_name = {v["name"].lower(): k for k, v in _raw_us_states.items()}
 _countries_by_name = {v["name"].lower(): k for k, v in _raw_countries.items()}
 
-
 _city_aliases = {
     "nyc": "new york city",
     "new york": "new york city",
@@ -79,6 +79,14 @@ _nyc_metro_exclusions = {
     "new york", "new york city", "nyc", "manhattan", "brooklyn",
     "queens", "bronx", "staten island", "lafayette", "broadway",
     "jersey city", "hoboken", "newark", "weehawken", "fort lee",
+    "hartsdale", "white plains", "yonkers", "scarsdale", "new rochelle",
+}
+
+_street_word_exclusions = {
+    "spring", "central", "union", "orange", "garden", "forest", "lake",
+    "river", "valley", "summit", "madison", "jackson", "franklin", "clinton",
+    "washington", "lincoln", "jefferson", "monroe", "warren", "wayne", "kent",
+    "aurora", "canton", "salem", "clifton", "plainfield", "westfield",
 }
 
 
@@ -90,6 +98,7 @@ def _haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> floa
     dlambda = math.radians(lon2 - lon1)
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
     return 2 * r_miles * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
 
 def _find_home_coords(home_city: str, home_state: str, home_country: str = "United States"):
     """Finds (latitude, longitude, country_code, state_code) for any global city."""
@@ -140,8 +149,8 @@ def _build_distant_city_pattern(home_city: str, home_state: str, home_country: s
     distant_names = set()
 
     excluded_states = {home_state_code} if home_state_code else set()
-    if country_code == "US" and home_state_code in {"NY", "NJ"}:
-        excluded_states.update({"NY", "NJ"})
+    if country_code == "US" and home_state_code in {"NY", "NJ", "CT"}:
+        excluded_states.update({"NY", "NJ", "CT"})
 
     for c in _all_cities.values():
         if c["countrycode"] != country_code:
@@ -152,7 +161,12 @@ def _build_distant_city_pattern(home_city: str, home_state: str, home_country: s
             continue
 
         name_l = c["name"].strip().lower()
-        if len(name_l) < 6 or name_l == home_city_l or (country_code == "US" and name_l in _nyc_metro_exclusions):
+        if (
+            len(name_l) < 6
+            or name_l == home_city_l
+            or name_l in _street_word_exclusions
+            or (country_code == "US" and name_l in _nyc_metro_exclusions)
+        ):
             continue
 
         dist = _haversine_miles(home_lat, home_lon, c["latitude"], c["longitude"])
@@ -165,105 +179,98 @@ def _build_distant_city_pattern(home_city: str, home_state: str, home_country: s
     escaped = [re.escape(name) for name in sorted(distant_names, key=len, reverse=True)]
     return re.compile(r"\b(?:" + "|".join(escaped) + r")(?=\b|\d)")
 
-
 bank_category_map = {
     "travel": ("Travel & Vacation", "Travel & Vacation"),
     "airfare": ("Travel & Vacation", "Travel & Vacation"),
+    "airline": ("Travel & Vacation", "Travel & Vacation"),
     "lodging": ("Travel & Vacation", "Travel & Vacation"),
     "hotel": ("Travel & Vacation", "Travel & Vacation"),
     "dining": ("Restaurants & Dining", "Restaurants & Dining"),
     "restaurant": ("Restaurants & Dining", "Restaurants & Dining"),
     "food & drink": ("Restaurants & Dining", "Restaurants & Dining"),
+    "food and drink": ("Restaurants & Dining", "Restaurants & Dining"),
     "grocer": ("Groceries", "Groceries"),
     "supermarket": ("Groceries", "Groceries"),
     "subscription": ("Subscriptions & Installments", "Subscriptions & Memberships"),
     "membership": ("Subscriptions & Installments", "Subscriptions & Memberships"),
     "gas": ("Transportation", "Car, Gas & Insurance"),
+    "fuel": ("Transportation", "Car, Gas & Insurance"),
     "automotive": ("Transportation", "Car, Gas & Insurance"),
     "entertainment": ("Shopping", "Entertainment"),
     "transportation": ("Transportation", "Public Transit"),
+    "transit": ("Transportation", "Public Transit"),
     "health": ("Shopping", "Health & Medical"),
     "medical": ("Shopping", "Health & Medical"),
     "pharmacy": ("Shopping", "Health & Medical"),
     "utilities": ("Housing & Utilities", "Utilities"),
+    "telecom": ("Housing & Utilities", "Utilities"),
     "phone": ("Housing & Utilities", "Utilities"),
     "internet": ("Housing & Utilities", "Utilities"),
+    "merchandise": ("Shopping", "Shopping"),
+    "shopping": ("Shopping", "Shopping"),
+    "retail": ("Shopping", "Shopping"),
+    "department store": ("Shopping", "Shopping"),
+    "apparel": ("Shopping", "Shopping"),
+    "clothing": ("Shopping", "Shopping"),
+    "electronics": ("Shopping", "Shopping"),
+    "home improvement": ("Shopping", "Shopping"),
+    "personal care": ("Shopping", "Shopping"),
+    "services": ("Shopping", "Shopping"),
     "fee": ("Fees & Misc", "Fees & Misc"),
 }
 
-broad_bank_categories = {
-    "merchandise": ("Shopping", "Shopping"),
-    "shopping": ("Shopping", "Shopping"),
+vague_bank_categories = {
     "other": ("Shopping", "Shopping"),
     "other services": ("Shopping", "Shopping"),
+    "general": ("Shopping", "Shopping"),
     "miscellaneous": ("Fees & Misc", "Fees & Misc"),
     "misc": ("Fees & Misc", "Fees & Misc"),
 }
 
 category_keywords = {
     ("Housing & Utilities", "Housing"): [
-        "rent", "apartment", "mortgage", "lemonade ins", "renters ins"
+        "rent", "apartment", "mortgage", "renters ins"
     ],
     ("Housing & Utilities", "Utilities"): [
         "verizon", "at&t", "t-mobile", "comcast", "xfinity", "con edison",
         "electric", "water bill", "gas utility", "spectrum"
     ],
     ("Groceries", "Groceries"): [
-        "trader joe", "whole foods", "weee inc", "shoprite", "h mart", "h-mart", "hmart",
-        "target", "katagiri", "ittadi", "harney & sons", "astor wines", "cho wine",
-        "kroger", "wegmans", "aldi", "costco", "key food", "fairway", "gristedes"
+        "trader joe", "whole foods", "h mart", "h-mart", "hmart",
+        "supermarket", "grocery", "groceries"
     ],
     ("Restaurants & Dining", "Restaurants & Dining"): [
-        "restaurant", "cafe", "coffee", "starbucks", "dunkin", "bakery",
-        "uber eats", "doordash", "seamless", "grubhub", "chipotle",
-        "sweetgreen", "bistro", "diner", "pizza", "sushi", "ramen", "thai",
-        "kitchen", "grill", "tavern", "bar ", "pub ", "bagel", "deli", "tst*"
+        "restaurant", "cafe", "coffee", "bakery", "uber eats", "doordash",
+        "seamless", "grubhub", "bistro", "diner", "pizza", "sushi", "ramen",
+        "kitchen", "grill", "tavern", "bagel", "deli", "tst*"
     ],
     ("Transportation", "Public Transit"): [
         "omny", "mta", "path", "metro-north", "lirr", "nj transit", "bart",
-        "cta", "wmata", "mbta", "clipper", "subway", "transit", "metro", "rail", "commuter"
+        "cta", "wmata", "mbta", "clipper", "subway", "transit", "rail", "commuter"
     ],
     ("Transportation", "Rideshare"): [
         "uber trip", "uber *trip", "lyft", "curb ", "yellow cab", "taxi"
     ],
     ("Transportation", "Car, Gas & Insurance"): [
-        "shell", "exxon", "chevron", "bp ", "sunoco", "mobil", "geico",
+        "shell", "exxon", "chevron", "sunoco", "mobil", "geico",
         "progressive", "state farm", "parking", "ezpass", "e-zpass"
     ],
     ("Subscriptions & Installments", "Subscriptions & Memberships"): [
         "netflix", "spotify", "hulu", "disney+", "hbo", "max.com",
-        "https://apple.com", "apple services", "viki", "bite toothpaste",
-        "dollar shave", "naked nutrition", "dropps", "equinox",
-        "planet fitness", "crunch", "gym", "martial arts", "uber one",
-        "dashpass", "nytimes", "new york times", "wsj", "substack", "patreon"
+        "apple services", "gym", "uber one", "dashpass", "substack", "patreon"
     ],
     ("Subscriptions & Installments", "Installments & Interest"): [
         "affirm", "klarna", "afterpay", "installment", "interest charge"
     ],
-    ("Shopping", "Shopping"): [
-        "tiffany", "loewe", "mytheresa", "polene", "strathberry",
-        "altman luggage", "saks", "printemps", "patagonia", "cuyana",
-        "sephora", "ulta", "muji", "uniqlo", "diptyque", "fueguia", "nicolai",
-        "goods for the study", "amazon", "amzn", "apple store", "chillemi",
-        "angelo's shoe", "new spring cleaners", "zara", "h&m", "nordstrom",
-        "bloomingdale", "macy's", "nike", "lululemon", "ikea", "home depot",
-        "vivaia", "rei ", "rei #"
-    ],
     ("Shopping", "Entertainment"): [
-        "telecharge", "carnegie hall", "lincoln center", "city center",
-        "symphony space", "world music", "broadway", "amc ", "regal",
-        "angelika", "ifc center", "film forum", "museum", "moma",
-        "metropolitan museum", "guggenheim", "whitney", "marathon", "nyrr",
-        "ticketmaster", "stubhub", "eventbrite"
+        "ticketmaster", "stubhub", "eventbrite", "broadway", "museum", "cinema", "theater"
     ],
     ("Shopping", "Health & Medical"): [
         "cvs", "walgreens", "duane reade", "pharmacy", "dental", "dentist",
-        "medical", "hospital", "clinic", "urgent care", "citymd", "optometry",
-        "vision", "doctor", "dermatology", "one medical", "quest diag"
+        "medical", "hospital", "clinic", "urgent care", "optometry", "vision"
     ],
     ("Fees & Misc", "Fees & Misc"): [
-        "annual fee", "foreign transaction fee", "late fee", "fedex", "usps",
-        "ups store", "dmv"
+        "annual fee", "foreign transaction fee", "late fee", "fedex", "usps", "ups store", "dmv"
     ],
 }
 
@@ -274,6 +281,7 @@ fixed_subcategories = {
     "installments & interest",
 }
 
+
 def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     """Identifies merchants appearing across multiple months with consistent charges."""
     temp = df.copy()
@@ -283,9 +291,28 @@ def _detect_recurring_merchants(df: pd.DataFrame) -> set:
     return set(counts[counts >= 2].index)
 
 
+def _match_bank_category(bank_cat_lower: str):
+    """Matches bank-supplied category using exact substring first, then fuzzy token-set ratio."""
+    if not bank_cat_lower:
+        return None
+
+    for bank_kw, mapped_pair in bank_category_map.items():
+        if bank_kw in bank_cat_lower:
+            return mapped_pair
+
+    best_score = 0
+    best_pair = None
+    for bank_kw, mapped_pair in bank_category_map.items():
+        score = fuzz.token_set_ratio(bank_kw, bank_cat_lower)
+        if score > best_score and score >= 82:
+            best_score = score
+            best_pair = mapped_pair
+    return best_pair
+
+
 def _match_category(desc_lower: str, bank_cat_lower: str):
-    # 1. Check specific merchant overrides first (e.g., Rideshare vs. Public Transit vs. Subscriptions)
-    specific_overrides = [
+    # 1. Explicit structural overrides that banks often lump into generic categories
+    structural_overrides = [
         ("Transportation", "Public Transit"),
         ("Transportation", "Rideshare"),
         ("Subscriptions & Installments", "Subscriptions & Memberships"),
@@ -293,89 +320,41 @@ def _match_category(desc_lower: str, bank_cat_lower: str):
         ("Housing & Utilities", "Housing"),
         ("Housing & Utilities", "Utilities"),
     ]
-    for pair in specific_overrides:
+    for pair in structural_overrides:
         if any(kw in desc_lower for kw in category_keywords[pair]):
-            return pair
+            return pair, False
 
-    # 2. Match card-supplied Category (exact substring first, then fuzzy match)
-    if bank_cat_lower:
-        for bank_kw, mapped_pair in bank_category_map.items():
-            if bank_kw in bank_cat_lower:
-                return mapped_pair
+    # 2. Bank-supplied category takes top precedence (exact + fuzzy)
+    bank_match = _match_bank_category(bank_cat_lower)
+    if bank_match:
+        return bank_match, True
 
-        best_cat_score = 0
-        best_cat_pair = None
-        for bank_kw, mapped_pair in bank_category_map.items():
-            score = fuzz.token_set_ratio(bank_kw, bank_cat_lower)
-            if score > best_cat_score and score >= 80:
-                best_cat_score = score
-                best_cat_pair = mapped_pair
-        if best_cat_pair:
-            return best_cat_pair
-
-    # 3. Direct keyword match on merchant description
+    # 3. Direct keyword match on description (when bank category is missing or vague)
     for (cat, subcat), keywords in category_keywords.items():
         if any(kw in desc_lower for kw in keywords):
-            return cat, subcat
+            return (cat, subcat), False
 
-    # 4. Fuzzy fallback on merchant description
+    # 4. Fuzzy fallback on description (high threshold to prevent false positives)
     best_score = 0
     best_pair = None
     for (cat, subcat), keywords in category_keywords.items():
         for kw in keywords:
+            if len(kw) < 5:
+                continue
             score = fuzz.partial_ratio(kw, desc_lower)
-            if score > best_score and score >= 88:
+            if score > best_score and score >= 90:
                 best_score = score
                 best_pair = (cat, subcat)
     if best_pair:
-        return best_pair
+        return best_pair, False
 
-    # 5. Broad card category fallback ("Merchandise" / "Shopping" / "Other")
+    # 5. Vague bank category fallback ("Other" / "General" / "Miscellaneous")
     if bank_cat_lower:
-        for bank_kw, mapped_pair in broad_bank_categories.items():
-            if bank_kw in bank_cat_lower or fuzz.token_set_ratio(bank_kw, bank_cat_lower) >= 80:
-                return mapped_pair
+        for bank_kw, mapped_pair in vague_bank_categories.items():
+            if bank_kw in bank_cat_lower or fuzz.token_set_ratio(bank_kw, bank_cat_lower) >= 85:
+                return mapped_pair, True
 
-    return "Fees & Misc", "Fees & Misc"
-
-    specific_overrides = [
-        ("Transportation", "Public Transit"),
-        ("Transportation", "Rideshare"),
-        ("Subscriptions & Installments", "Subscriptions & Memberships"),
-        ("Subscriptions & Installments", "Installments & Interest"),
-        ("Housing & Utilities", "Housing"),
-        ("Housing & Utilities", "Utilities"),
-    ]
-    for pair in specific_overrides:
-        if any(kw in desc_lower for kw in category_keywords[pair]):
-            return pair
-
-    if bank_cat_lower:
-        for bank_kw, mapped_pair in bank_category_map.items():
-            if bank_kw in bank_cat_lower:
-                return mapped_pair
-
-    for (cat, subcat), keywords in category_keywords.items():
-        if any(kw in desc_lower for kw in keywords):
-            return cat, subcat
-
-    best_score = 0
-    best_pair = None
-    for (cat, subcat), keywords in category_keywords.items():
-        for kw in keywords:
-            score = fuzz.partial_ratio(kw, desc_lower)
-            if score > best_score and score >= 88:
-                best_score = score
-                best_pair = (cat, subcat)
-    if best_pair:
-        return best_pair
-
-    if bank_cat_lower:
-        for bank_kw, mapped_pair in broad_bank_categories.items():
-            if bank_kw in bank_cat_lower:
-                return mapped_pair
-
-    return "Fees & Misc", "Fees & Misc"
+    return ("Fees & Misc", "Fees & Misc"), False
 
 
 def categorise_transactions(
@@ -384,7 +363,7 @@ def categorise_transactions(
     home_state: str,
     home_country: str = "United States",
 ) -> pd.DataFrame:
-    """Applies priority waterfall categorisation: Recurrence -> Trips/Travel -> Card Category -> Keywords."""
+    """Applies priority waterfall: Bank Category -> Structural/Fuzzy Keywords -> Distant-City Fallback."""
     result = df.copy()
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
     recurring_merchants = _detect_recurring_merchants(result)
@@ -402,20 +381,25 @@ def categorise_transactions(
         is_recurring = clean_merch in recurring_merchants
 
         is_travel_merchant = any(tm in desc_lower for tm in travel_merchants)
-
         is_local_transit = any(
             tok in desc_lower
             for tok in category_keywords[("Transportation", "Public Transit")]
             + category_keywords[("Transportation", "Rideshare")]
         )
-        is_bank_travel = (bank_cat_lower in {"travel", "airfare", "lodging", "hotel"}) and not is_local_transit
 
-        if (is_travel_merchant or is_bank_travel) and not is_recurring:
+        if is_travel_merchant and not is_local_transit and not is_recurring:
             cat, subcat = "Travel & Vacation", "Travel & Vacation"
         else:
-            cat, subcat = _match_category(desc_lower, bank_cat_lower)
-            if (cat == "Fees & Misc" or cat != "Subscriptions & Installments") and not is_recurring and distant_city_regex:
-                if distant_city_regex.search(desc_lower):
+            (cat, subcat), matched_from_bank = _match_category(desc_lower, bank_cat_lower)
+
+            # Only use distant-city heuristic as a last resort when neither bank nor keywords matched
+            if not matched_from_bank and cat == "Fees & Misc" and not is_recurring and distant_city_regex:
+                desc_no_streets = re.sub(
+                    r"\b\d+\s+(?:[nsew]\s+)?[a-z]+\s+(?:st|street|ave|avenue|rd|road|blvd|dr|drive|ln|lane|way|pkwy|pl|ct)\b",
+                    "",
+                    desc_lower,
+                )
+                if distant_city_regex.search(desc_no_streets):
                     cat, subcat = "Travel & Vacation", "Travel & Vacation"
 
         fixed = (subcat.lower() in fixed_subcategories) or (is_recurring and cat != "Travel & Vacation")
