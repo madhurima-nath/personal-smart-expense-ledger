@@ -139,7 +139,7 @@ def render_page2(reset_callback):
         st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} {month_word}")
     with col_home:
         st.write("")
-        st.button("🏠 Home", on_click=reset_callback, use_container_width=True)
+        st.button("🏠 Home", on_click=reset_callback, width="stretch")
 
     # Date Range Filter Bar
     days_span = (applied_end - applied_start).days + 1
@@ -172,7 +172,7 @@ def render_page2(reset_callback):
             )
         with f_apply:
             has_unapplied = (pending_start != applied_start) or (pending_end != applied_end)
-            if st.button("Apply", type="primary", disabled=not has_unapplied, use_container_width=True):
+            if st.button("Apply", type="primary", disabled=not has_unapplied, width="stretch"):
                 clamped_start = max(min_date, min(pending_start, max_date))
                 clamped_end = max(clamped_start, min(pending_end, max_date))
                 st.session_state["p2_applied_start"] = clamped_start
@@ -180,7 +180,7 @@ def render_page2(reset_callback):
                 st.rerun()
         with f_reset:
             is_filtered = (applied_start != min_date) or (applied_end != max_date) or has_unapplied
-            st.button("Reset", on_click=_reset_dates, disabled=not is_filtered, use_container_width=True)
+            st.button("Reset", on_click=_reset_dates, disabled=not is_filtered, width="stretch")
 
     if st.session_state.get("is_demo") and st.session_state.get("demo_previews"):
         with st.expander("Demo Input Files"):
@@ -188,7 +188,7 @@ def render_page2(reset_callback):
             for idx, (label, preview_df) in enumerate(st.session_state["demo_previews"].items()):
                 with cols[idx]:
                     st.markdown(f"**{label}**")
-                    st.dataframe(preview_df, hide_index=True, use_container_width=True)
+                    st.dataframe(preview_df, hide_index=True, width="stretch")
 
     if df.empty:
         st.info("No transactions found in the selected date range. Adjust the dates and click **Apply**, or click **Reset**.")
@@ -382,13 +382,13 @@ def render_page2(reset_callback):
                             sc1, sc2 = st.columns([5, 2])
                             sc1.markdown(f"**{sub_name}** ({len(sub_group)})")
                             sc2.markdown(f"**{sym}{_clean_zero(sub_sum):,.2f}**")
-                            st.dataframe(_format_txn_table(sub_group, source_color_map, sym=sym), hide_index=True, use_container_width=True)
+                            st.dataframe(_format_txn_table(sub_group, source_color_map, sym=sym), hide_index=True, width="stretch")
                     else:
-                        st.dataframe(_format_txn_table(cat_txns, source_color_map, sym=sym), hide_index=True, use_container_width=True)
+                        st.dataframe(_format_txn_table(cat_txns, source_color_map, sym=sym), hide_index=True, width="stretch")
 
     st.write("")
     _, col_btn, _ = st.columns([2, 1, 2])
     with col_btn:
-        st.button("Start Over", on_click=reset_callback, use_container_width=True)
+        st.button("Start Over", on_click=reset_callback, width="stretch")
 
     render_footer()
