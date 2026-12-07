@@ -25,10 +25,6 @@ def _empty_metrics() -> dict:
         "travel_total": 0.0,
         "top_3_categories": [],
         "monthly_df": pd.DataFrame(columns=["YearMonth", "Amount", "MonthLabel"]),
-        "fixed_total": 0.0,
-        "variable_total": 0.0,
-        "fixed_pct": 0.0,
-        "variable_pct": 0.0,
         "category_summary_df": empty_summary,
         "subcategory_summary_df": pd.DataFrame(columns=["Category", "SubCategory", "Total", "MonthlyAvg", "Pct"]),
         "donut_df": pd.DataFrame(columns=["Category", "Amount"]),
@@ -36,7 +32,7 @@ def _empty_metrics() -> dict:
 
 
 def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
-    """Computes KPIs, monthly totals, fixed vs. variable split, and category summary tables."""
+    """Computes KPIs, monthly totals, and category summary tables."""
     if df is None or df.empty:
         return _empty_metrics()
 
@@ -79,15 +75,8 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
     )
     monthly_df["MonthLabel"] = monthly_df["YearMonth"].dt.strftime("%b %Y")
 
-    # Fixed vs. Variable Split
-    is_fixed_mask = df["IsFixed"].fillna(False).astype(bool) if "IsFixed" in df.columns else pd.Series(False, index=df.index)
-    fixed_total = float(df[is_fixed_mask]["Amount"].sum())
-    variable_total = total_net_spend - fixed_total
-
     has_positive_spend = total_net_spend > 0
     denom = total_net_spend if has_positive_spend else 1.0
-    fixed_pct = (fixed_total / denom) * 100 if has_positive_spend else 0.0
-    variable_pct = (variable_total / denom) * 100 if has_positive_spend else 0.0
 
     # 8-Row Category Summary Table
     summary_rows = []
@@ -127,10 +116,6 @@ def compute_dashboard_metrics(df: pd.DataFrame) -> dict:
         "travel_total": travel_total,
         "top_3_categories": top_3_categories,
         "monthly_df": monthly_df,
-        "fixed_total": fixed_total,
-        "variable_total": variable_total,
-        "fixed_pct": fixed_pct,
-        "variable_pct": variable_pct,
         "category_summary_df": category_summary_df,
         "subcategory_summary_df": sub_grouped,
         "donut_df": donut_df,
