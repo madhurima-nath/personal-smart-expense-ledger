@@ -56,7 +56,6 @@ def _load_geo_data():
 
 _all_cities, _raw_us_states, _raw_countries = _load_geo_data()
 
-# Build universal lookup maps for all countries (ISO-2, ISO-3, and full names)
 _country_alias_to_iso2 = {}
 for iso2, info in _raw_countries.items():
     code2 = iso2.strip().upper()
@@ -71,7 +70,6 @@ _country_tokens_re = re.compile(
     r"\b(" + "|".join(re.escape(t) for t in sorted(_country_alias_to_iso2.keys(), key=len, reverse=True) if len(t) >= 2) + r")\s*$"
 )
 
-# Universal region/admin1 lookup (maps state/province names & codes per country_code)
 _admin1_by_country = {}
 for iso2, info in _raw_us_states.items():
     _admin1_by_country.setdefault("US", {})[iso2.lower()] = iso2.upper()
@@ -137,12 +135,10 @@ def _find_home_coords(home_city: str, home_region: str, home_country: str):
     if coords:
         return coords[0], coords[1], country_code, region_code
 
-    # Fallback: match city in home_country without region filter
     coords = _lookup_city_coords(home_city, "", country_code)
     if coords:
         return coords[0], coords[1], country_code, region_code
 
-    # Final fallback: largest city in home_country
     country_cities = [c for c in _all_cities.values() if c["countrycode"] == country_code]
     if country_cities:
         best = max(country_cities, key=lambda c: c.get("population", 0))
@@ -167,20 +163,15 @@ _global_city_index = _build_global_city_index()
 
 
 def _extract_distance_miles(desc_lower: str, home_info):
-    """
-    Universally parses trailing location blocks (global country codes/names, postal codes, regions, and cities)
-    without hardcoding US-only formats or scanning arbitrary words inside merchant names.
-    """
+    """Universally parses trailing global country/region/postal/city blocks."""
     if not home_info:
         return None
     home_lat, home_lon, home_cc, _ = home_info
 
     cleaned = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", desc_lower)
-    # Strip trailing postal codes (numeric 4-6 digits, ZIP+4, or alphanumeric like SW1A 1AA / M5V 2T6)
     cleaned = re.sub(r"\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b", " ", cleaned)
     cleaned = re.sub(r"\b\d{4,6}(?:-\d{4})?\b", " ", cleaned)
 
-    # 1. Detect explicit trailing country token anywhere in the world
     target_cc = home_cc
     m_country = _country_tokens_re.search(cleaned.strip())
     if m_country:
@@ -189,7 +180,6 @@ def _extract_distance_miles(desc_lower: str, home_info):
             target_cc = detected_cc
             cleaned = cleaned[: m_country.start()].strip()
 
-    # 2. Extract trailing region/state code if valid for target_cc
     target_region = ""
     region_map = _admin1_by_country.get(target_cc, {})
     m_reg = re.search(r"\b([a-z]{2,3})\s*$", cleaned)
@@ -197,7 +187,6 @@ def _extract_distance_miles(desc_lower: str, home_info):
         target_region = region_map[m_reg.group(1)]
         cleaned = cleaned[: m_reg.start()].strip()
 
-    # 3. Match trailing 1-3 word city token against global city index for target_cc (and target_region if present)
     tokens = re.findall(r"[a-z\.]+", cleaned)
     for n in (3, 2, 1):
         if len(tokens) < n:
@@ -205,11 +194,7 @@ def _extract_distance_miles(desc_lower: str, home_info):
         candidate_raw = " ".join(tokens[-n:]).strip(".")
         candidate_city = _city_aliases.get(candidate_raw, candidate_raw)
         entries = _global_city_index.get(candidate_city, [])
-        if not entries:
-            continue
-
-        # Require either an explicit country/region anchor OR a non-home country match to avoid merchant false positives
-        if not m_country and not target_region:
+        if not entries or (not m_country and not target_region):
             continue
 
         matched = [
@@ -220,7 +205,6 @@ def _extract_distance_miles(desc_lower: str, home_info):
             best = max(matched, key=lambda x: x[4])
             return _haversine_miles(home_lat, home_lon, best[2], best[3])
 
-    # 4. If a foreign country token was explicitly present (e.g. "... TOKYO JP" or "... PARIS FR")
     if m_country and target_cc != home_cc:
         country_cities = [c for c in _all_cities.values() if c["countrycode"] == target_cc]
         if country_cities:
@@ -355,147 +339,6 @@ fixed_subcategories = {
     "installments & interest",
 }
 
-def _clean_merchant_core(desc: str) -> str:
-    """Extracts core merchant identity universally by stripping return tags, postal codes, country tokens, and digits."""
-    s = str(desc).lower()
-    s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", " ", s)
-    s = re.sub(r"\b(?:return|refund|reversal)\b", " ", s)
-    s = re.sub(r"\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b", " ", s)
-    s = _country_tokens_re.sub(" ", s)
-    s = re.sub(r"\d+", " ", s)
-    s = re.sub(r"[_\-*/]+", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
-
-
-def _match_bank_category(bank_cat_lower: str):
-    """Exact + word-boundary + fuzzy matches bank-supplied category against bank_category_map."""
-    if not bank_cat_lower:
-        return None
-    if any(bank_cat_lower == v or v in bank_cat_lower.split() for v in vague_bank_categories):
-        return None
-
-    if bank_cat_lower in bank_category_map:
-        return bank_category_map[bank_cat_lower]
-
-    for bank_kw, mapped_pair in bank_category_map.items():
-        if re.search(r"\b" + re.escape(bank_kw) + r"\b", bank_cat_lower):
-            return mapped_pair
-
-    best_score = 0
-    best_pair = None
-    for bank_kw, mapped_pair in bank_category_map.items():
-        score = fuzz.WRatio(bank_kw, bank_cat_lower)
-        if score > best_score and score >= 82:
-            best_score = score
-            best_pair = mapped_pair
-    return best_pair
-
-
-def _match_concept_keywords(desc_lower: str):
-    """Word-boundary + fuzzy matching on separator-normalized transaction descriptions."""
-    normalized_desc = re.sub(r"[_\-*/]+", " ", desc_lower)
-
-    for (cat, subcat), keywords in concept_keywords.items():
-        for kw in keywords:
-            if re.search(r"\b" + re.escape(kw) + r"\b", normalized_desc):
-                return cat, subcat
-
-    best_score = 0
-    best_pair = None
-    for (cat, subcat), keywords in concept_keywords.items():
-        for kw in keywords:
-            if len(kw) < 5:
-                continue
-            score = fuzz.partial_ratio(kw, normalized_desc)
-            if score > best_score and score >= 88:
-                best_score = score
-                best_pair = (cat, subcat)
-    return best_pair
-
-
-def _build_consensus_map(df: pd.DataFrame) -> dict:
-    """Propagates specific BankCategory matches (e.g. Groceries) across cards for the same cleaned merchant."""
-    specific_buckets = {
-        "Groceries",
-        "Restaurants & Dining",
-        "Transportation",
-        "Housing & Utilities",
-        "Subscriptions & Installments",
-    }
-    votes = {}
-    for _, row in df[df["Amount"] > 0].iterrows():
-        core = _clean_merchant_core(row["Description"])
-        if len(core) < 3:
-            continue
-        bank_cat = str(row.get("BankCategory", "")).strip().lower()
-        mapped = _match_bank_category(bank_cat)
-        if mapped and mapped[0] in specific_buckets:
-            votes.setdefault(core, []).append(mapped)
-
-    consensus = {}
-    for core, pairs in votes.items():
-        consensus[core] = max(set(pairs), key=pairs.count)
-    return consensus
-
-def _match_consensus(core_merch: str, consensus_map: dict):
-    """Exact + fuzzy matches a cleaned merchant against cross-card consensus categories."""
-    if not core_merch or not consensus_map:
-        return None
-    if core_merch in consensus_map:
-        return consensus_map[core_merch]
-
-    best_score = 0
-    best_pair = None
-    for known_merch, mapped_pair in consensus_map.items():
-        score = fuzz.token_set_ratio(core_merch, known_merch)
-        if score > best_score and score >= 82:
-            best_score = score
-            best_pair = mapped_pair
-    return best_pair
-
-def _detect_transit_merchants(df: pd.DataFrame) -> set:
-    """Identifies local public transit agencies globally via 2+ small fares (<= $20) under Travel/Utilities/Misc."""
-    temp = df[df["Amount"] > 0].copy()
-    if temp.empty:
-        return set()
-    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
-    transit_merchants = set()
-
-    for merch, grp in temp.groupby("CleanMerch"):
-        if len(merch) < 2 or len(grp) < 2:
-            continue
-        if grp["Amount"].median() > 10.0:
-            continue
-        if _match_concept_keywords(merch) in {("Transportation", "Rideshare"), ("Transportation", "Car, Gas & Insurance")}:
-            continue
-        mapped_cats = {
-            (_match_bank_category(str(bc).strip().lower()) or ("Fees & Misc", "Fees & Misc"))[0]
-            for bc in grp["BankCategory"].fillna("")
-        }
-        if mapped_cats.issubset({"Travel & Vacation", "Housing & Utilities", "Fees & Misc"}):
-            transit_merchants.add(merch)
-
-    return transit_merchants
-
-
-def _detect_recurring_merchants(df: pd.DataFrame, transit_merchants: set) -> set:
-    """Identifies merchants billing the exact same positive spend amount across 2+ different months (excluding transit)."""
-    temp = df[df["Amount"] > 0].copy()
-    if temp.empty:
-        return set()
-    temp["Month"] = temp["Date"].dt.to_period("M")
-    temp["CleanMerch"] = temp["Description"].map(_clean_merchant_core)
-    temp["ExactAmt"] = temp["Amount"].astype(float).round(2)
-
-    recurring = set()
-    for (merch, amt), grp in temp.groupby(["CleanMerch", "ExactAmt"]):
-        if not merch or amt <= 0 or merch in transit_merchants:
-            continue
-        if grp["Month"].nunique() >= 2:
-            recurring.add(merch)
-
-    return recurring
-
 def categorise_transactions(
     df: pd.DataFrame,
     home_city: str,
@@ -503,15 +346,16 @@ def categorise_transactions(
     home_country: str = "United States",
 ) -> pd.DataFrame:
     """
-    Scalable Global Priority Waterfall (expects normalised ledger where Amount > 0 is spend, Amount < 0 is refund):
-    1. Behavioral Public Transit detection (2+ small fares <= $20 under Travel/Utilities/Misc -> Transportation)
+    Scalable Global & Multi-Currency Priority Waterfall:
+    1. Behavioral Public Transit detection (relative fare <= 35th percentile under Travel/Utilities/Misc)
     2. BankCategory (exact + fuzzy matched) + Cross-Card Consensus upgrade for generic Shopping
     3. Universal brand-free concept nouns + fuzzy description matching
-    4. Default unmatched normal purchases -> Shopping (real fees/taxes/P2P stay in Fees & Misc)
-    5. Refine Transportation subcategory (Rideshare / Car & Gas vs Public Transit)
-    6. Exact-amount recurring subscriptions across 2+ months (only upgrades generic Shopping)
-    7. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
-    8. Refund sync to matching positive spend row
+    4. Default unmatched normal purchases -> Shopping (real fees/insurance/taxes/P2P stay in Fees & Misc)
+    5. Card/annual/membership fee rescue into Fees & Misc
+    6. Refine Transportation subcategory (Rideshare / Gas & Car Insurance vs Public Transit)
+    7. Exact-amount recurring subscriptions across 2+ months (only upgrades generic Shopping)
+    8. Global distance travel check (>= 100 miles ONLY when BankCategory was missing/vague)
+    9. Refund sync to matching positive spend row
     """
     result = df.copy().reset_index(drop=True)
     result["Date"] = pd.to_datetime(result["Date"], format="mixed")
@@ -544,13 +388,11 @@ def categorise_transactions(
         # 2. Prioritize Bank Category next
         elif bank_match:
             cat, subcat = bank_match
-            # If this card labeled a merchant generically ("Shopping"), check Cross-Card Consensus or Concept Nouns
             if (cat, subcat) == ("Shopping", "Shopping"):
                 if consensus_match:
                     cat, subcat = consensus_match
                 elif concept_match:
                     cat, subcat = concept_match
-            # Rescue local Transportation when bank labels it Travel or Bills & Utilities
             elif cat in {"Travel & Vacation", "Housing & Utilities"} and concept_match and concept_match[0] == "Transportation":
                 cat, subcat = concept_match
         # 3. Cross-Card Consensus or Universal Concept Nouns when BankCategory is missing/vague
@@ -562,18 +404,21 @@ def categorise_transactions(
         else:
             cat, subcat = "Shopping", "Shopping"
 
-        if concept_match == ("Fees & Misc", "Fees & Misc") and re.search(r"\b(?:annual|membership|card|late|overdraft|foreign)\s+(?:membership\s+)?fee\b", desc_lower):
+        # 5. Rescue card/annual membership fees into Fees & Misc even if bank labeled them Subscriptions/Services
+        if concept_match == ("Fees & Misc", "Fees & Misc") and re.search(
+            r"\b(?:annual|membership|card|late|overdraft|foreign)\s+(?:membership\s+)?fee\b", desc_lower
+        ):
             cat, subcat = "Fees & Misc", "Fees & Misc"
 
-        # 5. Refine generic Transportation ("Public Transit") into Rideshare or Car/Gas when description specifies it
+        # 6. Refine generic Transportation ("Public Transit") into Rideshare or Gas & Car Insurance when specified
         if cat == "Transportation" and concept_match and concept_match[0] == "Transportation":
             subcat = concept_match[1]
 
-        # 6. True Subscriptions: exact same spend amount repeated across 2+ months (never overwrites Fees & Misc)
+        # 7. True Subscriptions: exact same spend amount repeated across 2+ months (never overwrites Fees & Misc)
         if is_recurring and not is_refund and cat == "Shopping":
             cat, subcat = "Subscriptions & Installments", "Subscriptions & Memberships"
 
-        # 7. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
+        # 8. Global out-of-town travel (>= 100 miles) ONLY when BankCategory was missing/vague
         if not bank_match and not is_refund and not is_recurring and cat == "Shopping":
             dist_miles = _extract_distance_miles(desc_lower, home_info)
             if dist_miles is not None and dist_miles >= 100.0:
@@ -589,7 +434,7 @@ def categorise_transactions(
     result["SubCategory"] = subcategories
     result["IsFixed"] = is_fixed_flags
 
-    # 8. Post-pass: sync every refund/return row to its matching positive purchase
+    # 9. Post-pass: sync every refund/return row to its matching positive purchase
     core_keys = result["Description"].map(_clean_merchant_core)
     positive_merchants = [
         (core_keys.iloc[idx], result.iloc[idx]["Category"], result.iloc[idx]["SubCategory"], result.iloc[idx]["IsFixed"])
