@@ -3,7 +3,7 @@ import io
 import re
 import pandas as pd
 
-standard_rejection_suffix = "Please upload a raw card transactions CSV or TXT file."
+standard_rejection_suffix = "Please upload a raw card transactions CSV file."
 
 # Columns to drop automatically (instead of rejecting the file)
 drop_header_keywords = {
@@ -112,7 +112,7 @@ def _parse_currency_series(series: pd.Series) -> pd.Series:
 
 
 def _detect_delimiter(lines: list[str]) -> str:
-    """Sniffs delimiter for CSV or delimited TXT files."""
+    """Sniffs delimiter for CSV files."""
     sample = "\n".join(lines[:15])
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
@@ -223,7 +223,7 @@ def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
 
 
 def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
-    """Validates CSV/TXT files, strips PII/statement metadata, scrubs line items, and extracts core ledger columns."""
+    """Validates CSV files, strips PII/statement metadata, scrubs line items, and extracts core ledger columns."""
     parsed_dfs = []
     all_min_dates = []
     all_max_dates = []
@@ -234,8 +234,8 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
         if fname_lower.endswith(".pdf"):
             return False, f"File rejected: PDF statement files are not supported. {standard_rejection_suffix}"
 
-        if not fname_lower.endswith((".csv", ".txt")):
-            return False, f"File rejected: Only CSV or TXT files are accepted. {standard_rejection_suffix}"
+        if not fname_lower.endswith((".csv")):
+            return False, f"File rejected: Only CSV files are accepted. {standard_rejection_suffix}"
 
         if f.size > 10 * 1024 * 1024:
             return False, f"File rejected: File is too large (max 10 MB). {standard_rejection_suffix}"

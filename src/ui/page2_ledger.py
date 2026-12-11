@@ -93,7 +93,7 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         ]
         if rows:
             grouped = pd.DataFrame(rows).sort_values("Spend", ascending=False).head(top_n)
-            clean_src = re.sub(r"\.(?:csv|txt)$", "", src, flags=re.IGNORECASE)
+            clean_src = re.sub(r"\.(?:csv)$", "", src, flags=re.IGNORECASE)
             result[clean_src] = grouped
 
     return result
@@ -106,7 +106,7 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
             .sort_values("Spend", ascending=False)
             .head(top_n)
         )
-        clean_src = re.sub(r"\.(?:csv|txt)$", "", src, flags=re.IGNORECASE)
+        clean_src = re.sub(r"\.(?:csv)$", "", src, flags=re.IGNORECASE)
         result[clean_src] = grouped
 
     return result

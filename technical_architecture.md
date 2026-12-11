@@ -57,7 +57,7 @@ Uploaded files stay only in temporary browser session memory (`st.session_state`
 
 
 ### 1. File Checks and Privacy Cleanup (`src/core/validator.py`)
-* **File and Table Reading:** Accepts `.csv` and `.txt` files up to 10 MB each (rejects `.pdf` files). Automatically detects how columns are separated (comma, semicolon, tab, or `|`), skips extra statement text at the top of a file, and ignores blank summary rows at the bottom.
+* **File and Table Reading:** Accepts `.csv` files up to 10 MB each (rejects `.pdf` files). Automatically detects how columns are separated (comma, semicolon, tab, or `|`), skips extra statement text at the top of a file, and ignores blank summary rows at the bottom.
 * **Automatic Privacy Cleanup:**
   * Removes sensitive or non-expense columns right away (card numbers, account numbers, SSNs, national IDs, names, addresses, emails, phone numbers, bank routing/IBAN/IFSC codes, check numbers, and running account balances).
   * Scans transaction descriptions and removes any hidden card numbers, bank codes, SSNs, emails, phone numbers, or account IDs while keeping merchant names and city locations.
@@ -96,13 +96,13 @@ Each transaction is placed into one of 8 categories (`Travel & Vacation`, `Housi
 
 | Check | When It Triggers | Message Shown to User |
 | :--- | :--- | :--- |
-| **PDF File** | File ends with `.pdf` | File rejected: PDF statement files are not supported. Please upload a raw card transactions CSV or TXT file. |
-| **Unsupported File Type** | File does not end with `.csv` or `.txt` | File rejected: Only CSV or TXT files are accepted. Please upload a raw card transactions CSV or TXT file. |
-| **File Size** | File is larger than 10 MB | File rejected: File is too large (max 10 MB). Please upload a raw card transactions CSV or TXT file. |
+| **PDF File** | File ends with `.pdf` | File rejected: PDF statement files are not supported. Please upload a raw card transactions CSV file. |
+| **Unsupported File Type** | File does not end with `.csv` | File rejected: Only CSV files are accepted. Please upload a raw card transactions CSV file. |
+| **File Size** | File is larger than 10 MB | File rejected: File is too large (max 10 MB). Please upload a raw card transactions CSV file. |
 | **Empty or Unreadable File** | 0 bytes, unsupported text encoding, or unreadable table | File rejected: The uploaded file is empty or unreadable. *(or could not be decoded / parse transaction rows)* |
 | **Missing Columns** | Fewer than 3 usable columns remain, or `Date`, `Description`, or `Amount` cannot be found | File rejected: Invalid or missing transaction columns. *(or transaction details)* |
 | **Invalid Dates** | No valid rows remain, or any date cell cannot be parsed | File rejected: No valid transaction rows found. *(or Invalid or missing transaction dates.)* |
-| **Mixed Currencies** | Uploaded files contain more than one currency symbol or code | File rejected: Mixed currencies detected (...). Please upload a raw card transactions CSV or TXT file. |
-| **Date Range Over 12 Months** | Earliest and latest transactions span more than 366 days | File rejected: Date window exceeds 12 months (maximum 12 months allowed). Please upload a raw card transactions CSV or TXT file. |
-| **No Expense Rows** | Only `0.00` transactions remain across uploaded files | File rejected: No valid expense transactions found in the uploaded file. Please upload a raw card transactions CSV or TXT file. |
+| **Mixed Currencies** | Uploaded files contain more than one currency symbol or code | File rejected: Mixed currencies detected (...). Please upload a raw card transactions CSV file. |
+| **Date Range Over 12 Months** | Earliest and latest transactions span more than 366 days | File rejected: Date window exceeds 12 months (maximum 12 months allowed). Please upload a raw card transactions CSV file. |
+| **No Expense Rows** | Only `0.00` transactions remain across uploaded files | File rejected: No valid expense transactions found in the uploaded file. Please upload a raw card transactions CSV file. |
 

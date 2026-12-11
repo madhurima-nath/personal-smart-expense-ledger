@@ -6,15 +6,15 @@ Combine CSV exports from multiple credit and debit cards into one clean monthly 
 
 ## Privacy & Security
 
-* **No Data Stored:** Uploaded files live strictly in temporary session memory and clear automatically when you click **Clear**, **Start Over**, or refresh/close your browser tab.
-* **No Accounts or Databases:** No sign-up required, and your financial data is never written to disk or stored.
-* **Automatic PII Guard:** Sensitive personal and account identifiers are stripped automatically during processing, and formatted PDFs or non-CSV/TXT files are rejected upon upload.
+* **No Data Stored:** Uploaded files live strictly in temporary browser session memory and clear automatically when you click **Clear**, **Start Over**, **Home**, or refresh/close your browser tab.
+* **No Accounts or Databases:** No sign-up required, and your financial data is never written to disk or stored anywhere.
+* **Automatic Privacy Cleanup:** Sensitive personal and account columns (such as card numbers, account numbers, SSNs, addresses, and running balances) are removed automatically during upload, and formatted PDFs or unsupported files are rejected right away.
 
 ## How to Use
 
-1. **Select Location & Upload Files:** Choose your home Country (and State for the US) and City, then upload one or more credit/debit card `.csv` or `.txt` files (up to 12 months, 10 MB max per file)—or click **Demo Expense Ledger** to explore sample data immediately.
+1. **Select Location & Upload Files:** Choose your home Country (and State for the US) and City, then upload one or more credit/debit card `.csv` files (up to 12 months, 10 MB max per file). You can also click **Demo Expense Ledger** to explore sample data in one click.
 2. **Confirm Currency & Date Range:** Amounts are formatted automatically in your selected country's currency without exchange-rate conversion. Review your detected date range and click **Generate Ledger**.
-3. **Explore & Filter Your Dashboard:** Inspect your total net spend, core monthly average, top 3 spending categories, monthly spend pace, fixed vs. variable split, and expandable category tables color-coded by card—or narrow down any window using the **From / To** (`YYYY/MM/DD`) date filter.
+3. **Explore & Filter Your Dashboard:** Inspect your total net spend, core monthly average (excluding travel), top 3 spending categories, monthly spend chart, category share, Top 5 Merchants per card, and expandable category tables color-coded by card. Use the **From / To** (`YYYY/MM/DD`) filter anytime to narrow down a specific date window.
 
 ---
 

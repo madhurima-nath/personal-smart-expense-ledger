@@ -221,7 +221,7 @@ def render_page1(reset_callback):
                 st.session_state["page"] = 3
                 st.rerun()
 
-    # Right: Combined Location + CSV/TXT Upload
+    # Right: Combined Location + CSV Upload
     with col_setup:
         with st.container(border=True):
             hdr_left, hdr_right = st.columns([3, 1])
@@ -232,7 +232,7 @@ def render_page1(reset_callback):
                     "<div style='text-align: right; padding-top: 0.6rem; color: #EF4444; font-size: 0.85rem; font-weight: 600;'>* Required</div>",
                     unsafe_allow_html=True,
                 )
-            st.caption("Select your home location and upload your card CSV or TXT exports.")
+            st.caption("Select your home location and upload your card CSV exports.")
 
             current_country = st.session_state.get("home_country") or default_country
             if current_country not in countries_map:
@@ -333,14 +333,14 @@ def render_page1(reset_callback):
 
             st.write("")
             st.markdown(
-                "Card Transactions CSV / TXT <span style='color: #DC2626;'>*</span> "
+                "Card Transactions CSV <span style='color: #DC2626;'>*</span> "
                 "<span style='color: #64748B; font-size: 0.85rem;'>(up to 12 months)</span>",
                 unsafe_allow_html=True,
             )
             uploader_key = f"csv_uploader_{st.session_state.get('uploader_key', 0)}"
             uploaded_files = st.file_uploader(
-                "Upload CSV or TXT files",
-                type=["csv", "txt"],
+                "Upload CSV files",
+                type=["csv"],
                 accept_multiple_files=True,
                 key=uploader_key,
                 label_visibility="collapsed",
@@ -417,7 +417,7 @@ def render_page1(reset_callback):
     with st.container(border=True):
         st.markdown(
             "**To get transactions:** Open each credit or debit card portal, select transactions, "
-            "choose a date range (up to 12 months), and download as CSV or TXT. Upload one or multiple files together."
+            "choose a date range (up to 12 months), and download as CSV. Upload one or multiple files together."
         )
 
     render_footer()
