@@ -3,4 +3,3 @@ pandas>=2.0.0
 plotly>=5.18.0
 rapidfuzz>=3.6.0
 geonamescache>=2.0.0
-streamlit-analytics2
