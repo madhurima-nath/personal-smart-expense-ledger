@@ -5,3 +5,4 @@ rapidfuzz>=3.6.0
 geonamescache>=2.0.0
 openpyxl>=3.1.0
 xlrd>=2.0.1
+fpdf2>=2.7.9

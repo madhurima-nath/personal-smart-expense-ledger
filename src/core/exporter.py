@@ -1,9 +1,6 @@
 import colorsys
 import io
 import re
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import pandas as pd
 from fpdf import FPDF
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -85,70 +82,51 @@ def build_excel_bytes(active_df: pd.DataFrame, sym: str = "$") -> bytes:
 
     return buf.getvalue()
 
-def _render_charts_image(metrics: dict, sym: str) -> io.BytesIO:
-    """Renders Monthly Net Spend bar chart and Category Share donut chart into a crisp PNG buffer."""
-    fig, (ax_bar, ax_pie) = plt.subplots(1, 2, figsize=(11, 3.8), dpi=220)
-    fig.patch.set_facecolor("white")
-
-    # 1. Monthly Net Spend Bar Chart
+def _draw_monthly_bar_chart(pdf: FPDF, metrics: dict, safe_sym: str):
+    """Draws a vector Monthly Net Spend bar chart directly onto the PDF canvas."""
     m_df = metrics["monthly_df"]
-    if not m_df.empty:
-        bars = ax_bar.bar(m_df["MonthLabel"], m_df["Amount"], color="#0284C7", width=0.55)
-        max_y = max(float(m_df["Amount"].max()), 10.0)
-        ax_bar.set_ylim(0, max_y * 1.25)
-        for bar in bars:
-            h = bar.get_height()
-            ax_bar.text(
-                bar.get_x() + bar.get_width() / 2,
-                h + max_y * 0.03,
-                f"{sym}{h:,.0f}",
-                ha="center",
-                va="bottom",
-                fontsize=7.5,
-                color="#0F172A",
-            )
-    ax_bar.set_title("Monthly Net Spend", fontsize=10.5, fontweight="bold", loc="left", color="#0F172A", pad=10)
-    ax_bar.spines["top"].set_visible(False)
-    ax_bar.spines["right"].set_visible(False)
-    ax_bar.spines["left"].set_color("#94A3B8")
-    ax_bar.spines["bottom"].set_color("#94A3B8")
-    ax_bar.tick_params(axis="x", labelsize=8, rotation=20)
-    ax_bar.tick_params(axis="y", labelsize=8)
+    if m_df.empty:
+        return
 
-    # 2. Category Share Donut Chart
-    d_df = metrics["donut_df"]
-    colors = ["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"]
-    if not d_df.empty and d_df["Amount"].sum() > 0:
-        wedges, _ = ax_pie.pie(
-            d_df["Amount"],
-            colors=colors[: len(d_df)],
-            startangle=90,
-            wedgeprops=dict(width=0.45, edgecolor="white"),
-        )
-        total_amt = float(d_df["Amount"].sum())
-        legend_labels = [
-            f"{row['Category']} ({(row['Amount'] / total_amt) * 100:.0f}%)"
-            for _, row in d_df.iterrows()
-        ]
-        ax_pie.legend(
-            wedges,
-            legend_labels,
-            loc="center left",
-            bbox_to_anchor=(0.95, 0.5),
-            fontsize=7.5,
-            frameon=False,
-        )
-    ax_pie.set_title("Spend Share by Category", fontsize=10.5, fontweight="bold", loc="left", color="#0F172A", pad=10)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(0, 7, "Monthly Net Spend", ln=True)
 
-    plt.tight_layout()
-    img_buf = io.BytesIO()
-    fig.savefig(img_buf, format="png", bbox_inches="tight", dpi=220)
-    plt.close(fig)
-    img_buf.seek(0)
-    return img_buf
+    chart_x, chart_y = 12, pdf.get_y() + 2
+    chart_w, chart_h = 186, 42
+    max_val = max(float(m_df["Amount"].max()), 10.0)
+
+    # Baseline axis
+    pdf.set_draw_color(148, 163, 184)
+    pdf.line(chart_x, chart_y + chart_h, chart_x + chart_w, chart_y + chart_h)
+
+    n = len(m_df)
+    slot_w = chart_w / max(n, 1)
+    bar_w = min(slot_w * 0.55, 16)
+
+    for idx, (_, row) in enumerate(m_df.iterrows()):
+        amt = float(row["Amount"])
+        bar_h = (amt / max_val) * (chart_h - 8) if amt > 0 else 0
+        bx = chart_x + idx * slot_w + (slot_w - bar_w) / 2
+        by = chart_y + chart_h - bar_h
+
+        if bar_h > 0:
+            pdf.set_fill_color(2, 132, 199)
+            pdf.rect(bx, by, bar_w, bar_h, style="F")
+
+        pdf.set_font("Helvetica", "", 6.5)
+        pdf.set_text_color(15, 23, 42)
+        pdf.set_xy(chart_x + idx * slot_w, max(chart_y, by - 4.5))
+        pdf.cell(slot_w, 4, f"{safe_sym}{amt:,.0f}", align="C")
+
+        pdf.set_text_color(71, 85, 105)
+        pdf.set_xy(chart_x + idx * slot_w, chart_y + chart_h + 1)
+        pdf.cell(slot_w, 4, str(row["MonthLabel"]), align="C")
+
+    pdf.set_y(chart_y + chart_h + 8)
 
 def build_pdf_bytes(metrics: dict, sym: str = "$") -> bytes:
-    """Generates a device-independent executive PDF report with KPIs, charts, and category tables."""
+    """Generates a device-independent executive PDF report using pure fpdf2 vector graphics."""
     safe_sym = _pdf_safe_currency(sym)
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=14)
@@ -199,13 +177,10 @@ def build_pdf_bytes(metrics: dict, sym: str = "$") -> bytes:
         pdf.cell(0, 6, f"Top Categories (Excl. Housing):  {top3_str}", ln=True)
         pdf.ln(2)
 
-    # Embedded Charts
-    chart_buf = _render_charts_image(metrics, safe_sym)
-    pdf.image(chart_buf, x=10, w=190)
-    chart_buf.close()
-    pdf.ln(4)
+    # Vector Monthly Spend Bar Chart
+    _draw_monthly_bar_chart(pdf, metrics, safe_sym)
 
-    # Category Summary Table
+    # Category Summary Table with Visual Share Bar
     pdf.set_font("Helvetica", "B", 11)
     pdf.set_text_color(15, 23, 42)
     pdf.cell(0, 7, "Category Summary", ln=True)
