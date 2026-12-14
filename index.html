@@ -3,15 +3,39 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="refresh" content="0; url=https://personal-smart-expense-ledger.streamlit.app/" />
-    <script>
-      window.location.replace("https://personal-smart-expense-ledger.streamlit.app/");
-    </script>
     <title>Personal Smart Expense Ledger</title>
+    <script>
+      (function () {
+        var sub = "personal-smart-expense-ledger";
+        var domain = "streamlit.app";
+        var host = sub + "." + domain;
+        var targetUrl = "https://" + host + "/";
+        var ua = navigator.userAgent || "";
+        var isAndroid = /Android/i.test(ua);
+        var isInApp = /(FBAN|FBAV|Instagram|LinkedInApp|WhatsApp|Line|Snapchat|Twitter|MicroMessenger|wv)/i.test(ua);
+
+        if (isAndroid && isInApp) {
+          window.location.replace(
+            "intent://" + host + "/#Intent;scheme=https;S.browser_fallback_url=" +
+              encodeURIComponent(targetUrl) +
+              ";end"
+          );
+        } else {
+          window.location.replace(targetUrl);
+        }
+      })();
+    </script>
   </head>
   <body>
-    <p>
-      Opening <a href="https://personal-smart-expense-ledger.streamlit.app/">Personal Smart Expense Ledger</a>...
-    </p>
+    <p id="fallback">Opening Personal Smart Expense Ledger...</p>
+    <script>
+      (function () {
+        var url = "https://" + "personal-smart-expense-ledger" + "." + "streamlit.app" + "/";
+        var el = document.getElementById("fallback");
+        if (el) {
+          el.innerHTML = 'Opening <a href="' + url + '">Personal Smart Expense Ledger</a>...';
+        }
+      })();
+    </script>
   </body>
 </html>

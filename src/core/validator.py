@@ -1,4 +1,5 @@
 import csv
+import gc
 import io
 import re
 import pandas as pd
@@ -47,7 +48,6 @@ _header_keywords = (
     "amount", "debit", "credit", "withdrawal", "deposit", "value"
 )
 
-
 def _passes_luhn(number_str: str) -> bool:
     """Validates whether a digit string is a real card PAN via Luhn checksum."""
     digits = [int(d) for d in number_str if d.isdigit()]
@@ -61,7 +61,6 @@ def _passes_luhn(number_str: str) -> bool:
                 d -= 9
         checksum += d
     return checksum % 10 == 0
-
 
 def _scrub_description(desc: str) -> str:
     """Masks embedded account/customer/PII identifiers while preserving merchant names, rails (UPI/ACH), and locations."""
@@ -78,7 +77,6 @@ def _scrub_description(desc: str) -> str:
 
     text = _pan_candidate_re.sub(_mask_pan, text)
 
-    # Clean up leftover empty slashes/dashes/spaces from stripped segments
     text = re.sub(r"[/|]+\s*[/|]+", "/", text)
     text = re.sub(r"\s+", " ", text).strip(" /-|:,")
     return text
@@ -105,7 +103,6 @@ def _detect_currency_from_csv(header_text: str, sample_cells: str) -> str:
         return "USD"
     return ""
 
-
 def _parse_currency_series(series: pd.Series) -> pd.Series:
     """Parses currency strings across global symbols/codes and accounting parentheses like '($25.00)'."""
     s = series.astype(str).str.strip()
@@ -113,7 +110,6 @@ def _parse_currency_series(series: pd.Series) -> pd.Series:
     cleaned = s.str.replace(r"(?:CA\$|A\$|S\$|HK\$|NZ\$|[$€£₹¥,\s()]|\b[A-Z]{3}\b)", "", regex=True)
     nums = pd.to_numeric(cleaned, errors="coerce")
     return nums.where(~is_paren_neg, -nums.abs())
-
 
 def _detect_delimiter(lines: list[str]) -> str:
     """Sniffs delimiter for CSV files."""
@@ -124,9 +120,8 @@ def _detect_delimiter(lines: list[str]) -> str:
     except csv.Error:
         return ","
 
-
-def _find_header_row(rows_as_cells: list[list[str]]) -> int:
-    """Finds the index of the real transaction header row within the first 30 rows."""
+def _find_header_row(rows_as_cells: list[list[str]]) -> int | None:
+    """Finds the index of the transaction header row within the first 30 rows, or None if not found."""
     for idx, cells in enumerate(rows_as_cells[:30]):
         cleaned = [c.strip().strip('"').strip("'").lower() for c in cells if c is not None]
         if len(cleaned) < 3:
@@ -135,11 +130,10 @@ def _find_header_row(rows_as_cells: list[list[str]]) -> int:
         matches = sum(1 for c in cleaned if any(kw in c for kw in _header_keywords))
         if has_date and matches >= 2:
             return idx
-    return 0
-
+    return None
 
 def _read_transaction_table(text_content: str) -> pd.DataFrame:
-    """Skips top statement metadata blocks, locates the real transaction header row, and parses CSV."""
+    """Skips top statement metadata blocks, locates the transaction header row, and parses CSV."""
     lines = [ln for ln in text_content.splitlines() if ln.strip()]
     if not lines:
         return pd.DataFrame()
@@ -147,25 +141,38 @@ def _read_transaction_table(text_content: str) -> pd.DataFrame:
     sep = _detect_delimiter(lines)
     rows_as_cells = [line.split(sep) for line in lines[:30]]
     header_idx = _find_header_row(rows_as_cells)
+    if header_idx is None:
+        header_idx = 0
 
     sliced_text = "\n".join(lines[header_idx:])
     return pd.read_csv(io.StringIO(sliced_text), sep=sep, on_bad_lines="skip")
 
-
 def _read_excel_table(raw_bytes: bytes, fname_lower: str) -> pd.DataFrame:
-    """Reads .xls or .xlsx files, skips top statement metadata rows, and returns the transaction table."""
+    """Scans all sheets by cell content (ignoring tab names) and combines every sheet with a transaction table."""
     engine = "xlrd" if fname_lower.endswith(".xls") else "openpyxl"
-    preview_df = pd.read_excel(io.BytesIO(raw_bytes), header=None, nrows=30, engine=engine)
-    if preview_df.empty:
+    excel_file = pd.ExcelFile(io.BytesIO(raw_bytes), engine=engine)
+    valid_tables = []
+
+    for sheet_idx in range(len(excel_file.sheet_names)):
+        preview_df = pd.read_excel(excel_file, sheet_name=sheet_idx, header=None, nrows=30)
+        if preview_df.empty:
+            continue
+
+        rows_as_cells = [
+            [str(val) if pd.notna(val) else "" for val in row]
+            for row in preview_df.values.tolist()
+        ]
+        header_idx = _find_header_row(rows_as_cells)
+        if header_idx is not None:
+            sheet_df = pd.read_excel(excel_file, sheet_name=sheet_idx, header=header_idx).dropna(how="all")
+            if not sheet_df.empty:
+                valid_tables.append(sheet_df)
+
+    if not valid_tables:
         return pd.DataFrame()
-
-    rows_as_cells = [
-        [str(val) if pd.notna(val) else "" for val in row]
-        for row in preview_df.values.tolist()
-    ]
-    header_idx = _find_header_row(rows_as_cells)
-    return pd.read_excel(io.BytesIO(raw_bytes), header=header_idx, engine=engine)
-
+    if len(valid_tables) == 1:
+        return valid_tables[0]
+    return pd.concat(valid_tables, ignore_index=True)
 
 def _drop_sensitive_and_balance_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Drops PII, account identifier, and running/statement balance columns while keeping core transaction columns."""
@@ -177,9 +184,39 @@ def _drop_sensitive_and_balance_columns(df: pd.DataFrame) -> pd.DataFrame:
         keep_cols.append(col)
     return df[keep_cols]
 
+def _pick_settled_date_column(df: pd.DataFrame, norm: dict, dayfirst: bool = False):
+    """Uses the single date column if only one exists; if multiple exist, picks the one with later settled dates."""
+    date_candidates = [col for col, clean_name in norm.items() if re.search(r"\bdate\b", clean_name)]
+
+    if not date_candidates:
+        for col in df.columns:
+            parsed = pd.to_datetime(df[col], format="mixed", dayfirst=dayfirst, errors="coerce")
+            if parsed.notna().mean() >= 0.8:
+                date_candidates.append(col)
+
+    if not date_candidates:
+        return None
+    if len(date_candidates) == 1:
+        return date_candidates[0]
+
+    parsed_map = {
+        col: pd.to_datetime(df[col], format="mixed", dayfirst=dayfirst, errors="coerce")
+        for col in date_candidates
+    }
+    best_col = date_candidates[0]
+    for col in date_candidates[1:]:
+        s_best = parsed_map[best_col]
+        s_curr = parsed_map[col]
+        both_valid = s_best.notna() & s_curr.notna()
+        if both_valid.any():
+            later_count = (s_curr[both_valid] > s_best[both_valid]).sum()
+            earlier_count = (s_curr[both_valid] < s_best[both_valid]).sum()
+            if later_count > earlier_count:
+                best_col = col
+    return best_col
 
 def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
-    """Flexibly detects Date, Description, Category, Type, Amount, Debit, Credit, and DR/CR indicator columns."""
+    """Flexibly detects Date (settled date when multiple exist), Description, Category, Type, Amount, Debit, Credit, and DR/CR."""
     cols = list(df.columns)
     norm = {c: re.sub(r"[^a-z0-9\s]", " ", str(c).lower()).strip() for c in cols}
 
@@ -191,11 +228,7 @@ def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
                     return col
         return None
 
-    date_col = pick_by_patterns([
-        r"\b(?:transaction|trans|buying|purchase)\s*date\b",
-        r"\b(?:post|posted|posting|value)\s*date\b",
-        r"\bdate\b",
-    ])
+    date_col = _pick_settled_date_column(df, norm, dayfirst=dayfirst)
     desc_col = pick_by_patterns([
         r"\b(?:original\s*)?description\b",
         r"\bmerchant(?:\s*name)?\b",
@@ -222,13 +255,6 @@ def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
         exclude=used | {debit_col, credit_col},
     )
 
-    if not date_col:
-        for col in cols:
-            parsed = pd.to_datetime(df[col], format="mixed", dayfirst=dayfirst, errors="coerce")
-            if parsed.notna().mean() >= 0.8:
-                date_col = col
-                break
-
     if not amt_col and not (debit_col or credit_col):
         for col in cols:
             if col in {date_col, desc_col, cat_col, type_col, drcr_col}:
@@ -239,7 +265,6 @@ def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
                 break
 
     return date_col, desc_col, cat_col, type_col, amt_col, debit_col, credit_col, drcr_col
-
 
 def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
     """Validates CSV and Excel files, strips PII/statement metadata, scrubs line items, and extracts core ledger columns."""
@@ -277,6 +302,8 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
                 df = _read_transaction_table(text_content)
         except Exception:
             return False, f"File rejected: Could not parse transaction rows. {standard_rejection_suffix}"
+        finally:
+            del raw_bytes
 
         df = df.dropna(how="all")
         df = _drop_sensitive_and_balance_columns(df)
@@ -291,7 +318,6 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
         if not date_col or not desc_col or (not amt_col and not (debit_col or credit_col)):
             return False, f"File rejected: Invalid or missing transaction details. {standard_rejection_suffix}"
 
-        # Drop trailing summary/footer rows where Date is blank
         df = df[df[date_col].notna() & (df[date_col].astype(str).str.strip() != "")].copy()
         if df.empty:
             return False, f"File rejected: No valid transaction rows found. {standard_rejection_suffix}"
@@ -342,6 +368,7 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
             return False, f"File rejected: Invalid or missing transaction details. {standard_rejection_suffix}"
 
         parsed_dfs.append(clean_df)
+        gc.collect()
 
     if len(detected_currencies) > 1:
         currencies_str = ", ".join(sorted(detected_currencies))

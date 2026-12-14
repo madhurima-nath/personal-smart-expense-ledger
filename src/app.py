@@ -1,7 +1,11 @@
+import gc
+import time
 import streamlit as st
 
 from ui.page1_upload import render_page1
 from ui.page2_ledger import render_page2
+
+inactivity_timeout_seconds = 300
 
 st.set_page_config(
     page_title="Personal Smart Expense Ledger",
@@ -51,30 +55,46 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-
 def init_session():
     defaults = {
         "page": 1,
         "is_demo": False,
-        "raw_dfs": [],
         "file_count": 0,
         "error_message": None,
+        "timeout_notice": False,
         "home_city": "",
         "home_state": "",
         "ledger_df": None,
         "uploader_key": 0,
+        "last_active_ts": time.time(),
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
 
-def reset_session():
+def reset_session(timed_out: bool = False):
     next_uploader_key = st.session_state.get("uploader_key", 0) + 1
     for key in list(st.session_state.keys()):
         del st.session_state[key]
+    gc.collect()
     init_session()
     st.session_state["uploader_key"] = next_uploader_key
+    st.session_state["timeout_notice"] = timed_out
+
+
+@st.fragment(run_every="30s")
+def _inactivity_watchdog():
+    last_ts = st.session_state.get("last_active_ts", time.time())
+    has_data = (
+        st.session_state.get("page") != 1
+        or st.session_state.get("ledger_df") is not None
+        or st.session_state.get("_cached_normalised_df") is not None
+        or st.session_state.get("file_count", 0) > 0
+    )
+    if has_data and (time.time() - last_ts) >= inactivity_timeout_seconds:
+        reset_session(timed_out=True)
+        st.rerun(scope="app")
 
 
 def send_umami_event(event_name: str, count_pageview: bool = False):
@@ -107,6 +127,12 @@ def send_umami_event(event_name: str, count_pageview: bool = False):
 
 
 init_session()
+st.session_state["last_active_ts"] = time.time()
+_inactivity_watchdog()
+
+if st.session_state.get("timeout_notice"):
+    st.info("Session cleared automatically after 5 minutes of inactivity for your privacy.")
+    st.session_state["timeout_notice"] = False
 
 if st.session_state["page"] == 1:
     render_page1(reset_callback=reset_session)

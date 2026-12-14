@@ -2,7 +2,7 @@
 
 **[Launch Live App](https://personal-smart-expense-ledger.streamlit.app/)**
 
-Combine CSV exports from multiple credit and debit cards into one clean monthly net spend dashboard.
+Combine CSV and Excel exports from multiple credit and debit cards into one clean monthly net spend dashboard.
 
 ## Privacy & Security
 
@@ -12,7 +12,7 @@ Combine CSV exports from multiple credit and debit cards into one clean monthly 
 
 ## How to Use
 
-1. **Select Location & Upload Files:** Choose your home Country (and State for the US) and City, then upload one or more credit/debit card `.csv` files (up to 12 months, 10 MB max per file). You can also click **Demo Expense Ledger** to explore sample data in one click.
+1. **Select Location & Upload Files:** Choose your home Country (and State for the US) and City, then upload one or more credit/debit card `.csv`, `.xls`, or `.xlsx` files (up to 12 months, 10 MB max per file). You can also click **Demo Expense Ledger** to explore sample data in one click.
 2. **Confirm Currency & Date Range:** Amounts are formatted automatically in your selected country's currency without exchange-rate conversion. Review your detected date range and click **Generate Ledger**.
 3. **Explore & Filter Your Dashboard:** Inspect your total net spend, core monthly average (excluding travel), top 3 spending categories, monthly spend chart, category share, Top 5 Merchants per card, and expandable category tables color-coded by card. Use the **From / To** (`YYYY/MM/DD`) filter anytime to narrow down a specific date window.
 
