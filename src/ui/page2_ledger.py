@@ -5,6 +5,7 @@ import plotly.express as px
 import streamlit as st
 
 from core.analytics import compute_dashboard_metrics
+from core.exporter import build_excel_bytes, build_pdf_bytes
 from ui.components import render_footer
 
 category_icons = {
@@ -18,10 +19,8 @@ category_icons = {
     "Fees & Misc": "📎",
 }
 
-
 def _clean_zero(val: float, eps: float = 0.005) -> float:
     return 0.0 if abs(val) < eps else val
-
 
 def _build_source_color_map(sources) -> dict:
     """Generates an unlimited number of distinct, soft pastel hex colors using golden-angle hue spacing."""
@@ -33,7 +32,6 @@ def _build_source_color_map(sources) -> dict:
         color_map[src] = f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
     return color_map
 
-
 def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
     """Returns {source_label: DataFrame(MerchantLabel, Spend)} in ALL CAPS with returns matched and subtracted."""
     if df.empty or "SourceFile" not in df.columns:
@@ -43,19 +41,16 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
 
     def _clean_label(desc: str) -> str:
         s = str(desc).strip()
-        # 1. Strip return/refund tags
         s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", s, flags=re.IGNORECASE)
         s = re.sub(r"[-–—]\s*(?:return|refund|credit|reversal)\b", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\b(?:return|refund|reversal)\b", "", s, flags=re.IGNORECASE)
 
-        # 2. Strip store numbers, branch codes, suite/unit numbers, and order IDs
         s = re.sub(r"\s*\*\s*trip\b.*$", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\b(?:store|loc|location|branch|unit|ste|suite|ll|fl|floor)\s*#?\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
         s = re.sub(r"#\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\b(?:us)?\d{4,}\b", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\b\d{3,}\b", "", s)
 
-        # 3. Clean punctuation and return ALL CAPS
         s = re.sub(r"\.com\b", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\s+", " ", s).strip(" -/*,:")
         return s.upper() if s else str(desc).strip().upper()
@@ -66,7 +61,6 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
     for src in sorted(net_df["SourceFile"].dropna().astype(str).str.strip().unique()):
         sub = net_df[net_df["SourceFile"].astype(str).str.strip() == src].copy()
 
-        # Sum positive purchases per merchant first
         pos_totals = (
             sub[sub["Amount"] > 0]
             .groupby("MerchantLabel")["Amount"]
@@ -74,7 +68,6 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
             .to_dict()
         )
 
-        # Subtract negative return/refund rows, matching by exact label or shared brand prefix
         for _, r_row in sub[sub["Amount"] < 0].iterrows():
             r_label = r_row["MerchantLabel"]
             r_amt = float(r_row["Amount"])
@@ -100,7 +93,6 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
             result[clean_src] = grouped
 
     return result
-
 
 def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     out = sub_df.sort_values("Date", ascending=False).copy()
@@ -168,13 +160,32 @@ def render_page2(reset_callback):
         else {}
     )
 
-    col_title, col_home = st.columns([5, 1])
+    col_title, col_pdf, col_xlsx, col_home = st.columns([4.2, 1.35, 1.45, 1.0], vertical_alignment="center")
     with col_title:
         st.title("Personal Smart Expense Ledger")
         month_word = "Month" if metrics["num_months"] == 1 else "Months"
         st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} {month_word}")
+    with col_pdf:
+        if not df.empty:
+            pdf_bytes = build_pdf_bytes(metrics, sym=sym)
+            st.download_button(
+                label="📄 Summary Report (.pdf)",
+                data=pdf_bytes,
+                file_name=f"Expense_Summary_Report_{applied_start}_to_{applied_end}.pdf",
+                mime="application/pdf",
+                width="stretch",
+            )
+    with col_xlsx:
+        if not df.empty:
+            xlsx_bytes = build_excel_bytes(df, sym=sym)
+            st.download_button(
+                label="📊 All Transactions (.xlsx)",
+                data=xlsx_bytes,
+                file_name=f"All_Transactions_{applied_start}_to_{applied_end}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+            )
     with col_home:
-        st.write("")
         st.button("🏠 Home", on_click=reset_callback, width="stretch")
 
     days_span = (applied_end - applied_start).days + 1
