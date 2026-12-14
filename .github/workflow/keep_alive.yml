@@ -1,0 +1,33 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    - cron: "0 */8 * * *"
+  workflow_dispatch:
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Streamlit App via Headless Chromium
+        run: |
+          python -m pip install --quiet playwright
+          playwright install chromium
+          python -c '
+          from playwright.sync_api import sync_playwright
+
+          host = "personal-smart-expense-ledger" + "." + "streamlit.app"
+          url = f"https://{host}/?keepalive=1"
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.goto(url, wait_until="networkidle", timeout=60000)
+              wake_btn = page.get_by_role("button", name="Yes, get this app back up!")
+              if wake_btn.is_visible():
+                  wake_btn.click()
+                  page.wait_for_timeout(15000)
+              else:
+                  page.wait_for_timeout(5000)
+              browser.close()
+          '
