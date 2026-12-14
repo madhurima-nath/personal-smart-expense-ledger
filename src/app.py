@@ -139,13 +139,16 @@ if st.session_state["page"] == 1:
 else:
     render_page2(reset_callback=reset_session)
 
-if "tracked_open" not in st.session_state:
+is_keepalive = st.query_params.get("keepalive") == "1"
+
+if not is_keepalive and "tracked_open" not in st.session_state:
     st.session_state["tracked_open"] = True
     send_umami_event("app_opened", count_pageview=True)
 
-if st.session_state["page"] != 1 and "tracked_ledger" not in st.session_state:
+if not is_keepalive and st.session_state["page"] != 1 and "tracked_ledger" not in st.session_state:
     st.session_state["tracked_ledger"] = True
     if st.session_state.get("is_demo"):
         send_umami_event("demo_ledger_viewed")
     else:
         send_umami_event("real_ledger_generated")
+
