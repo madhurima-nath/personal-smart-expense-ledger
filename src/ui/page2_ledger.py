@@ -317,7 +317,7 @@ def render_page2(reset_callback):
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
         )
-        st.plotly_chart(fig_bar, width="stretch")
+        st.plotly_chart(fig_bar, width="stretch", key=f"bar_{applied_start}_{applied_end}")
 
     st.write("")
 
@@ -335,6 +335,7 @@ def render_page2(reset_callback):
                 color_discrete_sequence=["#1E3A8A", "#0284C7", "#0D9488", "#D97706", "#6366F1", "#94A3B8"],
             )
             fig_donut.update_traces(
+                domain=dict(x=[0.0, 0.56], y=[0.05, 0.95]),
                 textposition="inside",
                 textinfo="percent",
                 hovertemplate=f"<b>%{{label}}</b><br>Total: {sym}%{{value:,.0f}} (%{{percent}})<extra></extra>",
@@ -342,17 +343,17 @@ def render_page2(reset_callback):
             fig_donut.update_layout(
                 showlegend=True,
                 legend=dict(
-                    orientation="h",
-                    yanchor="top",
-                    y=-0.05,
-                    xanchor="center",
-                    x=0.5,
+                    orientation="v",
+                    yanchor="middle",
+                    y=0.5,
+                    xanchor="left",
+                    x=0.60,
                     font=dict(size=11),
                 ),
-                height=330,
-                margin=dict(l=10, r=10, t=10, b=40),
+                height=340,
+                margin=dict(l=5, r=5, t=10, b=10),
             )
-            st.plotly_chart(fig_donut, width="stretch")
+            st.plotly_chart(fig_donut, width="stretch", key=f"donut_{applied_start}_{applied_end}")
 
     with col_merch:
         with st.container(border=True, height=430):
@@ -402,7 +403,11 @@ def render_page2(reset_callback):
                             plot_bgcolor="rgba(0,0,0,0)",
                             paper_bgcolor="rgba(0,0,0,0)",
                         )
-                        st.plotly_chart(fig_merch, width="stretch")
+                        st.plotly_chart(
+                            fig_merch,
+                            width="stretch",
+                            key=f"merch_{card_name}_{applied_start}_{applied_end}",
+                        )
 
     st.write("")
 
