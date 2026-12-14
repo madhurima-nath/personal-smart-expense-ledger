@@ -1,5 +1,6 @@
 import colorsys
 import io
+import math
 import re
 import pandas as pd
 from fpdf import FPDF
@@ -82,51 +83,168 @@ def build_excel_bytes(active_df: pd.DataFrame, sym: str = "$") -> bytes:
 
     return buf.getvalue()
 
-def _draw_monthly_bar_chart(pdf: FPDF, metrics: dict, safe_sym: str):
-    """Draws a vector Monthly Net Spend bar chart directly onto the PDF canvas."""
+def _draw_top_charts_row(pdf: FPDF, metrics: dict, safe_sym: str):
+    """Draws Monthly Net Spend bar chart (left) and Spend Share donut chart (right) side by side."""
+    y_top = pdf.get_y()
+    chart_h = 42
+
+    # --- Left: Monthly Net Spend Bar Chart ---
+    pdf.set_xy(10, y_top)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(108, 6, "Monthly Net Spend", ln=True)
+
     m_df = metrics["monthly_df"]
-    if m_df.empty:
+    bar_x, bar_y = 10, y_top + 8
+    bar_area_w, bar_area_h = 106, chart_h
+
+    pdf.set_draw_color(148, 163, 184)
+    pdf.line(bar_x, bar_y + bar_area_h, bar_x + bar_area_w, bar_y + bar_area_h)
+
+    if not m_df.empty:
+        max_val = max(float(m_df["Amount"].max()), 10.0)
+        n = len(m_df)
+        slot_w = bar_area_w / max(n, 1)
+        bw = min(slot_w * 0.55, 11)
+
+        for idx, (_, row) in enumerate(m_df.iterrows()):
+            amt = float(row["Amount"])
+            bh = (amt / max_val) * (bar_area_h - 7) if amt > 0 else 0
+            bx = bar_x + idx * slot_w + (slot_w - bw) / 2
+            by = bar_y + bar_area_h - bh
+
+            if bh > 0:
+                pdf.set_fill_color(2, 132, 199)
+                pdf.rect(bx, by, bw, bh, style="F")
+
+            pdf.set_font("Helvetica", "", 5.8)
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_xy(bar_x + idx * slot_w, max(bar_y, by - 4))
+            pdf.cell(slot_w, 3.5, f"{safe_sym}{amt:,.0f}", align="C")
+
+            short_lbl = str(row["MonthLabel"]).split()[0] if n > 6 else str(row["MonthLabel"])
+            pdf.set_text_color(71, 85, 105)
+            pdf.set_xy(bar_x + idx * slot_w, bar_y + bar_area_h + 1)
+            pdf.cell(slot_w, 3.5, short_lbl, align="C")
+
+    # --- Right: Spend Share by Category Donut Chart ---
+    pdf.set_xy(122, y_top)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.set_text_color(15, 23, 42)
+    pdf.cell(78, 6, "Spend Share by Category", ln=True)
+
+    d_df = metrics["donut_df"]
+    palette = [
+        (30, 58, 138),
+        (2, 132, 199),
+        (13, 148, 136),
+        (217, 119, 6),
+        (99, 102, 241),
+        (148, 163, 184),
+    ]
+    if not d_df.empty and d_df["Amount"].sum() > 0:
+        cx, cy = 140, y_top + 28
+        outer_r, inner_r = 16, 8.8
+        total_amt = float(d_df["Amount"].sum())
+        start_deg = 90.0
+
+        for idx, (_, row) in enumerate(d_df.iterrows()):
+            amt = float(row["Amount"])
+            if amt <= 0:
+                continue
+            sweep = (amt / total_amt) * 360.0
+            end_deg = start_deg + sweep
+            r, g, b = palette[idx % len(palette)]
+            pdf.set_fill_color(r, g, b)
+
+            steps = max(2, int(sweep / 3) + 1)
+            pts = [(cx, cy)]
+            for s in range(steps + 1):
+                ang = math.radians(start_deg + (sweep * s / steps))
+                pts.append((cx + outer_r * math.cos(ang), cy - outer_r * math.sin(ang)))
+            pdf.polygon(pts, style="F")
+            start_deg = end_deg
+
+        # Cut inner donut hole
+        pdf.set_fill_color(255, 255, 255)
+        pdf.circle(cx - inner_r, cy - inner_r, inner_r * 2, style="F")
+
+        # Right-side Legend
+        leg_x = 160
+        leg_y = y_top + 11
+        for idx, (_, row) in enumerate(d_df.iterrows()):
+            r, g, b = palette[idx % len(palette)]
+            pct = (float(row["Amount"]) / total_amt) * 100
+            pdf.set_fill_color(r, g, b)
+            pdf.rect(leg_x, leg_y + idx * 5.8 + 1, 2.8, 2.8, style="F")
+            pdf.set_font("Helvetica", "", 6.5)
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_xy(leg_x + 4, leg_y + idx * 5.8)
+            cat_short = str(row["Category"])[:16]
+            pdf.cell(36, 4.5, f"{cat_short} ({pct:.0f}%)")
+
+    pdf.set_y(y_top + chart_h + 15)
+
+
+def _draw_top_merchants_section(pdf: FPDF, card_merchants: dict, safe_sym: str):
+    """Draws Top 5 Merchants horizontal bar charts per card."""
+    if not card_merchants:
         return
 
     pdf.set_font("Helvetica", "B", 11)
     pdf.set_text_color(15, 23, 42)
-    pdf.cell(0, 7, "Monthly Net Spend", ln=True)
+    pdf.cell(0, 7, "Top 5 Merchants by Card", ln=True)
+    pdf.ln(1)
 
-    chart_x, chart_y = 12, pdf.get_y() + 2
-    chart_w, chart_h = 186, 42
-    max_val = max(float(m_df["Amount"].max()), 10.0)
+    cards = list(card_merchants.items())
+    col_w = 92
+    gap = 6
 
-    # Baseline axis
-    pdf.set_draw_color(148, 163, 184)
-    pdf.line(chart_x, chart_y + chart_h, chart_x + chart_w, chart_y + chart_h)
+    for pair_idx in range(0, len(cards), 2):
+        pair = cards[pair_idx : pair_idx + 2]
+        block_h = 38
+        if pdf.get_y() + block_h > 275:
+            pdf.add_page()
 
-    n = len(m_df)
-    slot_w = chart_w / max(n, 1)
-    bar_w = min(slot_w * 0.55, 16)
+        y_box = pdf.get_y()
+        for sub_idx, (card_name, m_df) in enumerate(pair):
+            x_box = 10 + sub_idx * (col_w + gap)
+            pdf.set_draw_color(226, 232, 240)
+            pdf.set_fill_color(255, 255, 255)
+            pdf.rect(x_box, y_box, col_w, block_h, style="D")
 
-    for idx, (_, row) in enumerate(m_df.iterrows()):
-        amt = float(row["Amount"])
-        bar_h = (amt / max_val) * (chart_h - 8) if amt > 0 else 0
-        bx = chart_x + idx * slot_w + (slot_w - bar_w) / 2
-        by = chart_y + chart_h - bar_h
+            pdf.set_xy(x_box + 3, y_box + 2)
+            pdf.set_font("Helvetica", "B", 8.5)
+            pdf.set_text_color(15, 23, 42)
+            pdf.cell(col_w - 6, 5, str(card_name)[:36], ln=True)
 
-        if bar_h > 0:
-            pdf.set_fill_color(2, 132, 199)
-            pdf.rect(bx, by, bar_w, bar_h, style="F")
+            max_spend = max(float(m_df["Spend"].max()), 1.0)
+            bar_max_w = 34
+            row_y = y_box + 8
 
-        pdf.set_font("Helvetica", "", 6.5)
-        pdf.set_text_color(15, 23, 42)
-        pdf.set_xy(chart_x + idx * slot_w, max(chart_y, by - 4.5))
-        pdf.cell(slot_w, 4, f"{safe_sym}{amt:,.0f}", align="C")
+            for r_idx, (_, m_row) in enumerate(m_df.iterrows()):
+                spend = float(m_row["Spend"])
+                bw = (spend / max_spend) * bar_max_w
+                lbl = str(m_row["MerchantLabel"])[:20]
 
-        pdf.set_text_color(71, 85, 105)
-        pdf.set_xy(chart_x + idx * slot_w, chart_y + chart_h + 1)
-        pdf.cell(slot_w, 4, str(row["MonthLabel"]), align="C")
+                pdf.set_xy(x_box + 3, row_y + r_idx * 5.6)
+                pdf.set_font("Helvetica", "", 6.5)
+                pdf.set_text_color(51, 65, 85)
+                pdf.cell(35, 4.5, lbl)
 
-    pdf.set_y(chart_y + chart_h + 8)
+                if bw > 0:
+                    pdf.set_fill_color(2, 132, 199)
+                    pdf.rect(x_box + 39, row_y + r_idx * 5.6 + 0.8, bw, 3.0, style="F")
 
-def build_pdf_bytes(metrics: dict, sym: str = "$") -> bytes:
-    """Generates a device-independent executive PDF report using pure fpdf2 vector graphics."""
+                pdf.set_xy(x_box + 39 + bw + 1.5, row_y + r_idx * 5.6)
+                pdf.set_font("Helvetica", "B", 6.5)
+                pdf.set_text_color(15, 23, 42)
+                pdf.cell(16, 4.5, f"{safe_sym}{spend:,.0f}")
+
+        pdf.set_y(y_box + block_h + 4)
+
+def build_pdf_bytes(metrics: dict, sym: str = "$", card_merchants: dict | None = None) -> bytes:
+    """Generates a device-independent executive PDF report with all 3 charts and category tables."""
     safe_sym = _pdf_safe_currency(sym)
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=14)
@@ -177,10 +295,16 @@ def build_pdf_bytes(metrics: dict, sym: str = "$") -> bytes:
         pdf.cell(0, 6, f"Top Categories (Excl. Housing):  {top3_str}", ln=True)
         pdf.ln(2)
 
-    # Vector Monthly Spend Bar Chart
-    _draw_monthly_bar_chart(pdf, metrics, safe_sym)
+    # Charts 1 & 2: Monthly Net Spend Bar + Spend Share Donut
+    _draw_top_charts_row(pdf, metrics, safe_sym)
 
-    # Category Summary Table with Visual Share Bar
+    # Chart 3: Top 5 Merchants by Card
+    if card_merchants:
+        _draw_top_merchants_section(pdf, card_merchants, safe_sym)
+
+    # Category Summary Table
+    if pdf.get_y() > 215:
+        pdf.add_page()
     pdf.set_font("Helvetica", "B", 11)
     pdf.set_text_color(15, 23, 42)
     pdf.cell(0, 7, "Category Summary", ln=True)
@@ -209,6 +333,8 @@ def build_pdf_bytes(metrics: dict, sym: str = "$") -> bytes:
     sub_df = metrics.get("subcategory_summary_df")
     if sub_df is not None and not sub_df.empty:
         pdf.ln(5)
+        if pdf.get_y() > 235:
+            pdf.add_page()
         pdf.set_font("Helvetica", "B", 11)
         pdf.cell(0, 7, "Sub-Category Breakdown", ln=True)
 

@@ -115,7 +115,6 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
 
     return out[["Date", "Description", "Amount"]]
 
-
 def render_page2(reset_callback):
     raw_df = st.session_state.get("ledger_df")
     if raw_df is None or raw_df.empty:
@@ -153,6 +152,7 @@ def render_page2(reset_callback):
     df = full_df[mask].copy()
 
     metrics = compute_dashboard_metrics(df)
+    card_merchants = _top_merchants_by_card(df, top_n=5)
     sym = st.session_state.get("currency_symbol", "$")
     source_color_map = (
         _build_source_color_map(full_df["SourceFile"].dropna().astype(str).str.strip().unique())
@@ -167,7 +167,7 @@ def render_page2(reset_callback):
         st.subheader(f"{metrics['period_label']}  |  {metrics['num_months']} {month_word}")
     with col_pdf:
         if not df.empty:
-            pdf_bytes = build_pdf_bytes(metrics, sym=sym)
+            pdf_bytes = build_pdf_bytes(metrics, sym=sym, card_merchants=card_merchants)
             st.download_button(
                 label="📄 Summary Report (.pdf)",
                 data=pdf_bytes,
@@ -357,7 +357,6 @@ def render_page2(reset_callback):
     with col_merch:
         with st.container(border=True, height=430):
             st.subheader("Top 5 Merchants by Card")
-            card_merchants = _top_merchants_by_card(df, top_n=5)
 
             if not card_merchants:
                 st.info("No merchant spend available for this period.")
@@ -451,4 +450,3 @@ def render_page2(reset_callback):
         st.button("Start Over", on_click=reset_callback, width="stretch")
 
     render_footer()
-
