@@ -1,3 +1,4 @@
+import gc
 import json
 from pathlib import Path
 import streamlit as st
@@ -29,11 +30,9 @@ _currency_symbols = {
     "DKK": "DKK ",
 }
 
-
 def _resolve_currency_symbol(currency_code: str) -> str:
     code = (currency_code or "USD").strip().upper()
     return _currency_symbols.get(code, f"{code} ")
-
 
 @st.cache_data
 def _get_geo_lookups():
@@ -48,10 +47,10 @@ def _get_geo_lookups():
         raw_countries = json.loads(countries_file.read_text(encoding="utf-8")) if countries_file.exists() else {}
     else:
         import geonamescache
-        gc = geonamescache.GeonamesCache(min_city_population=5000)
-        raw_cities = gc.get_cities()
-        raw_states = gc.get_us_states()
-        raw_countries = gc.get_countries()
+        gc_geo = geonamescache.GeonamesCache(min_city_population=5000)
+        raw_cities = gc_geo.get_cities()
+        raw_states = gc_geo.get_us_states()
+        raw_countries = gc_geo.get_countries()
 
     countries_map = {}
     country_currency_map = {}
@@ -100,7 +99,6 @@ def _get_geo_lookups():
         default_country,
     )
 
-
 def _summarize_upload_dates(normalised_df):
     dates = normalised_df["Date"]
     ym = dates.dt.to_period("M")
@@ -119,7 +117,6 @@ def _summarize_upload_dates(normalised_df):
     num_months = max(1, len(active_months))
     return min_dt, max_dt, num_months
 
-
 @st.cache_data
 def _get_demo_metadata():
     demo_df, d_city, d_state, d_previews = load_demo_dataset()
@@ -131,27 +128,24 @@ def _get_demo_metadata():
     _, _, d_months = _summarize_upload_dates(demo_df)
     return d_city, d_state, filenames, d_months
 
-
 def _on_country_change():
     st.session_state["home_country"] = st.session_state["country_select"]
     st.session_state["home_state"] = ""
     st.session_state["home_city"] = ""
 
-
 def _on_state_change():
     st.session_state["home_state"] = st.session_state["state_select"]
     st.session_state["home_city"] = ""
-
 
 def _clear_rejected_uploads():
     """Resets the file uploader widget and clears rejected upload errors without wiping location selections."""
     st.session_state["uploader_key"] = st.session_state.get("uploader_key", 0) + 1
     st.session_state["error_message"] = None
-    st.session_state["raw_dfs"] = []
     st.session_state["file_count"] = 0
     st.session_state.pop("_last_upload_sig", None)
     st.session_state.pop("_last_upload_valid", None)
     st.session_state.pop("_cached_normalised_df", None)
+    gc.collect()
 
 
 def render_page1(reset_callback):
@@ -163,7 +157,7 @@ def render_page1(reset_callback):
         render_floating_error()
 
     st.info(
-        "**Privacy note:** The app collects no personal data. Everything stays in the browser and clears on refresh or close."
+        "**Privacy note:** The app collects no personal data. Everything stays in temporary browser session memory and clears automatically after 5 minutes of inactivity or on refresh/close."
     )
 
     st.write("")
@@ -323,6 +317,7 @@ def render_page1(reset_callback):
                         home_city = manual_city.strip().title()
                     else:
                         home_city = selected_city
+
             active_code = country_currency_map.get(country, "USD")
             active_sym = _resolve_currency_symbol(active_code).strip()
             st.caption(
@@ -357,11 +352,11 @@ def render_page1(reset_callback):
                         st.session_state["error_message"] = None
                         st.session_state["is_demo"] = False
                         st.session_state.pop("demo_previews", None)
-                        st.session_state["raw_dfs"] = result
                         st.session_state["file_count"] = len(uploaded_files)
                         st.session_state["_cached_normalised_df"] = normalise_ledgers(result)
+                        del result
+                        gc.collect()
                     else:
-                        st.session_state["raw_dfs"] = []
                         st.session_state["file_count"] = 0
                         st.session_state["_cached_normalised_df"] = None
                         if st.session_state.get("error_message") != result:
@@ -387,7 +382,6 @@ def render_page1(reset_callback):
                         width="stretch",
                     )
             else:
-                st.session_state["raw_dfs"] = []
                 st.session_state["file_count"] = 0
                 st.session_state.pop("_last_upload_sig", None)
                 st.session_state.pop("_last_upload_valid", None)
@@ -410,6 +404,8 @@ def render_page1(reset_callback):
                         home_country=st.session_state["home_country"],
                     )
                     st.session_state["ledger_df"] = categorised_df
+                    st.session_state.pop("_cached_normalised_df", None)
+                    gc.collect()
                     st.session_state["page"] = 2
                     st.rerun()
 
