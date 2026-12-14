@@ -157,7 +157,7 @@ def render_page1(reset_callback):
         render_floating_error()
 
     st.info(
-        "**Privacy note:** The app collects no personal data. Everything stays in temporary browser session memory and clears automatically after 5 minutes of inactivity or on refresh/close."
+        "**Privacy note:** Zero data stored. Nothing is collected. Session cleared automatically after 5 minutes of inactivity for your privacy."
     )
 
     st.write("")
