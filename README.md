@@ -6,7 +6,7 @@ Combine CSV and Excel exports from multiple credit and debit cards into one clea
 
 ## Privacy & Security
 
-* **No Data Stored:** Uploaded files live strictly in temporary browser session memory and clear automatically after **5 minutes of inactivity**, when you click **Clear**, **Start Over**, or **Home**, or when you refresh/close your browser tab.
+* **No Data Stored:** Zero data stored. Nothing is collected. Session cleared automatically after **5 minutes of inactivity**, when you click **Clear**, **Start Over**, or **Home**, or when you refresh/close your browser tab.
 * **No Accounts or Databases:** No sign-up required, and your financial data is never written to disk or stored anywhere.
 * **Automatic Privacy Cleanup:** Sensitive personal and account columns (such as card numbers, account numbers, SSNs, addresses, and running balances) are removed automatically during upload, and formatted PDFs or unsupported files are rejected right away.
 
