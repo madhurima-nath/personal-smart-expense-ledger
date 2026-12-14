@@ -18,8 +18,10 @@ category_icons = {
     "Fees & Misc": "📎",
 }
 
+
 def _clean_zero(val: float, eps: float = 0.005) -> float:
     return 0.0 if abs(val) < eps else val
+
 
 def _build_source_color_map(sources) -> dict:
     """Generates an unlimited number of distinct, soft pastel hex colors using golden-angle hue spacing."""
@@ -30,6 +32,7 @@ def _build_source_color_map(sources) -> dict:
         r, g, b = colorsys.hls_to_rgb(hue, 0.95, 0.55)
         color_map[src] = f"#{int(r * 255):02X}{int(g * 255):02X}{int(b * 255):02X}"
     return color_map
+
 
 def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
     """Returns {source_label: DataFrame(MerchantLabel, Spend)} in ALL CAPS with returns matched and subtracted."""
@@ -74,7 +77,7 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         # Subtract negative return/refund rows, matching by exact label or shared brand prefix
         for _, r_row in sub[sub["Amount"] < 0].iterrows():
             r_label = r_row["MerchantLabel"]
-            r_amt = float(r_row["Amount"])  # negative
+            r_amt = float(r_row["Amount"])
             if r_label in pos_totals:
                 pos_totals[r_label] += r_amt
             else:
@@ -93,89 +96,11 @@ def _top_merchants_by_card(df: pd.DataFrame, top_n: int = 5) -> dict:
         ]
         if rows:
             grouped = pd.DataFrame(rows).sort_values("Spend", ascending=False).head(top_n)
-            clean_src = re.sub(r"\.(?:csv|txt)$", "", src, flags=re.IGNORECASE)
+            clean_src = re.sub(r"\.(?:csv|xlsx?|txt)$", "", src, flags=re.IGNORECASE)
             result[clean_src] = grouped
 
     return result
 
-    """Returns {source_label: DataFrame(MerchantLabel, Spend)} in ALL CAPS with returns matched and subtracted."""
-    if df.empty or "SourceFile" not in df.columns:
-        return {}
-
-    net_df = df.copy()
-
-    def _clean_label(desc: str) -> str:
-        s = str(desc).strip()
-        # 1. Strip return/refund tags
-        s = re.sub(r"\(\s*(?:return|refund|credit|reversal)\s*\)", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"[-–—]\s*(?:return|refund|credit|reversal)\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b(?:return|refund|reversal)\b", "", s, flags=re.IGNORECASE)
-
-        # 2. Strip store numbers, branch codes, suite/unit numbers, and order IDs
-        s = re.sub(r"\s*\*\s*trip\b.*$", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b(?:store|loc|location|branch|unit|ste|suite|ll|fl|floor)\s*#?\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"#\s*[a-z0-9\-]+\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b(?:us)?\d{4,}\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\b\d{3,}\b", "", s)
-
-        # 3. Clean punctuation and return ALL CAPS
-        s = re.sub(r"\.com\b", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s+", " ", s).strip(" -/*,:")
-        return s.upper() if s else str(desc).strip().upper()
-
-    net_df["MerchantLabel"] = net_df["Description"].map(_clean_label)
-    result = {}
-
-    for src in sorted(net_df["SourceFile"].dropna().astype(str).str.strip().unique()):
-        sub = net_df[net_df["SourceFile"].astype(str).str.strip() == src].copy()
-
-        # Sum positive purchases per merchant first
-        pos_totals = (
-            sub[sub["Amount"] > 0]
-            .groupby("MerchantLabel")["Amount"]
-            .sum()
-            .to_dict()
-        )
-
-        # Subtract negative return/refund rows, matching by exact label or shared brand prefix
-        for _, r_row in sub[sub["Amount"] < 0].iterrows():
-            r_label = r_row["MerchantLabel"]
-            r_amt = float(r_row["Amount"])  # negative
-            if r_label in pos_totals:
-                pos_totals[r_label] += r_amt
-            else:
-                r_words = [w for w in r_label.split() if len(w) >= 3]
-                if r_words:
-                    first_word = r_words[0]
-                    candidates = [k for k in pos_totals if first_word in k.split()]
-                    if candidates:
-                        best_k = max(candidates, key=lambda k: pos_totals[k])
-                        pos_totals[best_k] += r_amt
-
-        rows = [
-            {"MerchantLabel": k, "Spend": v}
-            for k, v in pos_totals.items()
-            if v > 0.005
-        ]
-        if rows:
-            grouped = pd.DataFrame(rows).sort_values("Spend", ascending=False).head(top_n)
-            clean_src = re.sub(r"\.(?:csv)$", "", src, flags=re.IGNORECASE)
-            result[clean_src] = grouped
-
-    return result
-
-    for src in sorted(spend_df["SourceFile"].dropna().astype(str).str.strip().unique()):
-        sub = spend_df[spend_df["SourceFile"].astype(str).str.strip() == src]
-        grouped = (
-            sub.groupby("MerchantLabel", as_index=False)
-            .agg(Spend=("Amount", "sum"))
-            .sort_values("Spend", ascending=False)
-            .head(top_n)
-        )
-        clean_src = re.sub(r"\.(?:csv)$", "", src, flags=re.IGNORECASE)
-        result[clean_src] = grouped
-
-    return result
 
 def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
     out = sub_df.sort_values("Date", ascending=False).copy()
@@ -197,6 +122,7 @@ def _format_txn_table(sub_df, source_color_map=None, sym: str = "$"):
         return display_df.style.apply(_tint_row, axis=1)
 
     return out[["Date", "Description", "Amount"]]
+
 
 def render_page2(reset_callback):
     raw_df = st.session_state.get("ledger_df")
@@ -514,3 +440,4 @@ def render_page2(reset_callback):
         st.button("Start Over", on_click=reset_callback, width="stretch")
 
     render_footer()
+

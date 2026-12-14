@@ -153,6 +153,7 @@ def _clear_rejected_uploads():
     st.session_state.pop("_last_upload_valid", None)
     st.session_state.pop("_cached_normalised_df", None)
 
+
 def render_page1(reset_callback):
     render_header(
         "Combine and analyse transactions across multiple credit and debit cards in one unified ledger."
@@ -197,7 +198,7 @@ def render_page1(reset_callback):
                 st.selectbox("Demo City", [demo_city_preview], disabled=True, label_visibility="collapsed")
 
             st.write("")
-            st.markdown(f"Included Sample Card CSVs ({len(demo_filenames)} files)")
+            st.markdown(f"Included Sample Card Files ({len(demo_filenames)} files)")
             files_html = "<br>".join(f"📄 <strong>{fname}</strong>" for fname in demo_filenames)
             st.markdown(
                 f"""
@@ -218,10 +219,10 @@ def render_page1(reset_callback):
                 st.session_state["home_state"] = demo_state
                 st.session_state["currency_symbol"] = "$"
                 st.session_state["demo_previews"] = demo_previews
-                st.session_state["page"] = 3
+                st.session_state["page"] = 2
                 st.rerun()
 
-    # Right: Combined Location + CSV Upload
+    # Right: Combined Location + File Upload
     with col_setup:
         with st.container(border=True):
             hdr_left, hdr_right = st.columns([3, 1])
@@ -232,7 +233,7 @@ def render_page1(reset_callback):
                     "<div style='text-align: right; padding-top: 0.6rem; color: #EF4444; font-size: 0.85rem; font-weight: 600;'>* Required</div>",
                     unsafe_allow_html=True,
                 )
-            st.caption("Select your home location and upload your card CSV exports.")
+            st.caption("Select your home location and upload your card CSV or Excel exports.")
 
             current_country = st.session_state.get("home_country") or default_country
             if current_country not in countries_map:
@@ -322,25 +323,24 @@ def render_page1(reset_callback):
                         home_city = manual_city.strip().title()
                     else:
                         home_city = selected_city
-
             active_code = country_currency_map.get(country, "USD")
             active_sym = _resolve_currency_symbol(active_code).strip()
             st.caption(
-                f"Display currency: **{active_code} ({active_sym})** — amounts are formatted as-is from your CSV without exchange-rate conversion."
+                f"Display currency: **{active_code} ({active_sym})** — amounts are formatted as-is from your file without exchange-rate conversion."
             )
 
             st.session_state["home_city"] = home_city
 
             st.write("")
             st.markdown(
-                "Card Transactions CSV <span style='color: #DC2626;'>*</span> "
+                "Card Transactions CSV / Excel <span style='color: #DC2626;'>*</span> "
                 "<span style='color: #64748B; font-size: 0.85rem;'>(up to 12 months)</span>",
                 unsafe_allow_html=True,
             )
             uploader_key = f"csv_uploader_{st.session_state.get('uploader_key', 0)}"
             uploaded_files = st.file_uploader(
-                "Upload CSV files",
-                type=["csv"],
+                "Upload CSV or Excel files",
+                type=["csv", "xls", "xlsx"],
                 accept_multiple_files=True,
                 key=uploader_key,
                 label_visibility="collapsed",
@@ -410,14 +410,14 @@ def render_page1(reset_callback):
                         home_country=st.session_state["home_country"],
                     )
                     st.session_state["ledger_df"] = categorised_df
-                    st.session_state["page"] = 3
+                    st.session_state["page"] = 2
                     st.rerun()
 
     st.write("")
     with st.container(border=True):
         st.markdown(
             "**To get transactions:** Open each credit or debit card portal, select transactions, "
-            "choose a date range (up to 12 months), and download as CSV. Upload one or multiple files together."
+            "choose a date range (up to 12 months), and download as CSV or Excel (.xls/.xlsx). Upload one or multiple files together."
         )
 
     render_footer()

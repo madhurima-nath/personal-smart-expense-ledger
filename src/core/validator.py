@@ -3,7 +3,7 @@ import io
 import re
 import pandas as pd
 
-standard_rejection_suffix = "Please upload a raw card transactions CSV file."
+standard_rejection_suffix = "Please upload a raw card transactions CSV or Excel (.xls/.xlsx) file."
 
 # Columns to drop automatically (instead of rejecting the file)
 drop_header_keywords = {
@@ -42,6 +42,11 @@ _currency_codes = [
     "USD", "EUR", "GBP", "CAD", "AUD", "INR", "JPY", "SGD", "NZD", "CHF", "SEK", "NOK", "DKK", "HKD", "MXN", "BRL"
 ]
 
+_header_keywords = (
+    "date", "description", "merchant", "payee", "particulars", "narrative", "details",
+    "amount", "debit", "credit", "withdrawal", "deposit", "value"
+)
+
 
 def _passes_luhn(number_str: str) -> bool:
     """Validates whether a digit string is a real card PAN via Luhn checksum."""
@@ -77,7 +82,6 @@ def _scrub_description(desc: str) -> str:
     text = re.sub(r"[/|]+\s*[/|]+", "/", text)
     text = re.sub(r"\s+", " ", text).strip(" /-|:,")
     return text
-
 
 def _detect_currency_from_csv(header_text: str, sample_cells: str) -> str:
     """Detects ISO currency code from column headers or currency symbols in amount cells."""
@@ -121,31 +125,46 @@ def _detect_delimiter(lines: list[str]) -> str:
         return ","
 
 
+def _find_header_row(rows_as_cells: list[list[str]]) -> int:
+    """Finds the index of the real transaction header row within the first 30 rows."""
+    for idx, cells in enumerate(rows_as_cells[:30]):
+        cleaned = [c.strip().strip('"').strip("'").lower() for c in cells if c is not None]
+        if len(cleaned) < 3:
+            continue
+        has_date = any("date" in c for c in cleaned)
+        matches = sum(1 for c in cleaned if any(kw in c for kw in _header_keywords))
+        if has_date and matches >= 2:
+            return idx
+    return 0
+
+
 def _read_transaction_table(text_content: str) -> pd.DataFrame:
-    """Skips top statement metadata blocks, locates the real transaction header row, and parses the table."""
+    """Skips top statement metadata blocks, locates the real transaction header row, and parses CSV."""
     lines = [ln for ln in text_content.splitlines() if ln.strip()]
     if not lines:
         return pd.DataFrame()
 
     sep = _detect_delimiter(lines)
-    header_keywords = (
-        "date", "description", "merchant", "payee", "particulars", "narrative", "details",
-        "amount", "debit", "credit", "withdrawal", "deposit", "value"
-    )
-
-    header_idx = 0
-    for idx, line in enumerate(lines[:30]):
-        cells = [c.strip().strip('"').strip("'").lower() for c in line.split(sep)]
-        if len(cells) < 3:
-            continue
-        has_date = any("date" in c for c in cells)
-        matches = sum(1 for c in cells if any(kw in c for kw in header_keywords))
-        if has_date and matches >= 2:
-            header_idx = idx
-            break
+    rows_as_cells = [line.split(sep) for line in lines[:30]]
+    header_idx = _find_header_row(rows_as_cells)
 
     sliced_text = "\n".join(lines[header_idx:])
     return pd.read_csv(io.StringIO(sliced_text), sep=sep, on_bad_lines="skip")
+
+
+def _read_excel_table(raw_bytes: bytes, fname_lower: str) -> pd.DataFrame:
+    """Reads .xls or .xlsx files, skips top statement metadata rows, and returns the transaction table."""
+    engine = "xlrd" if fname_lower.endswith(".xls") else "openpyxl"
+    preview_df = pd.read_excel(io.BytesIO(raw_bytes), header=None, nrows=30, engine=engine)
+    if preview_df.empty:
+        return pd.DataFrame()
+
+    rows_as_cells = [
+        [str(val) if pd.notna(val) else "" for val in row]
+        for row in preview_df.values.tolist()
+    ]
+    header_idx = _find_header_row(rows_as_cells)
+    return pd.read_excel(io.BytesIO(raw_bytes), header=header_idx, engine=engine)
 
 
 def _drop_sensitive_and_balance_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -223,7 +242,7 @@ def _resolve_columns(df: pd.DataFrame, dayfirst: bool = False):
 
 
 def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
-    """Validates CSV files, strips PII/statement metadata, scrubs line items, and extracts core ledger columns."""
+    """Validates CSV and Excel files, strips PII/statement metadata, scrubs line items, and extracts core ledger columns."""
     parsed_dfs = []
     all_min_dates = []
     all_max_dates = []
@@ -234,8 +253,8 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
         if fname_lower.endswith(".pdf"):
             return False, f"File rejected: PDF statement files are not supported. {standard_rejection_suffix}"
 
-        if not fname_lower.endswith((".csv")):
-            return False, f"File rejected: Only CSV files are accepted. {standard_rejection_suffix}"
+        if not fname_lower.endswith((".csv", ".xls", ".xlsx")):
+            return False, f"File rejected: Only CSV and Excel (.xls, .xlsx) files are accepted. {standard_rejection_suffix}"
 
         if f.size > 10 * 1024 * 1024:
             return False, f"File rejected: File is too large (max 10 MB). {standard_rejection_suffix}"
@@ -245,15 +264,17 @@ def validate_uploaded_files(uploaded_files, dayfirst: bool = False):
             return False, f"File rejected: The uploaded file is empty or unreadable. {standard_rejection_suffix}"
 
         try:
-            text_content = raw_bytes.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            try:
-                text_content = raw_bytes.decode("latin-1")
-            except Exception:
-                return False, f"File rejected: The uploaded file could not be decoded. {standard_rejection_suffix}"
-
-        try:
-            df = _read_transaction_table(text_content)
+            if fname_lower.endswith((".xls", ".xlsx")):
+                df = _read_excel_table(raw_bytes, fname_lower)
+            else:
+                try:
+                    text_content = raw_bytes.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    try:
+                        text_content = raw_bytes.decode("latin-1")
+                    except Exception:
+                        return False, f"File rejected: The uploaded file could not be decoded. {standard_rejection_suffix}"
+                df = _read_transaction_table(text_content)
         except Exception:
             return False, f"File rejected: Could not parse transaction rows. {standard_rejection_suffix}"
 
