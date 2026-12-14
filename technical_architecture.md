@@ -1,108 +1,75 @@
-# Technical Architecture & Developer Guide
+# Technical Architecture
 
-Personal Smart Expense Ledger is a **Python** and **Streamlit** web app hosted on **Streamlit Community Cloud**, with a simple **GitHub Pages** redirect (`index.html`) at the main link.
+## Overview
 
+**Personal Smart Expense Ledger** is a stateless, browser-session-only financial analytics web application built with **Python** and **Streamlit**. It ingests raw `.csv`, `.xls`, and `.xlsx` transaction exports from multiple credit and debit cards, normalizes sign polarity and deduplicates overlapping entries, categorizes spending across global currencies and geographies, and renders an interactive net-spend dashboard with in-memory PDF and Excel reporting.
 
 ## Repository Structure
 
-personal-smart-expense-ledger/
-├── index.html                  # Redirects visitors from GitHub Pages to the live Streamlit app
-├── README.md                   # End-user guide and privacy overview
-├── technical_architecture.md   # System architecture, data pipeline, and validation rules
-├── requirements.txt            # Python package dependencies
+```text
+├── .streamlit/
+│   └── config.toml              # Disables telemetry and raw UI error tracebacks
+├── index.html                   # System-browser redirect & Android webview breakout
+├── requirements.txt             # Python dependencies
+├── README.md                    # User guide and privacy overview
+├── technical_architecture.md    # System architecture and validation rules
 └── src/
-    ├── app.py                  # Main entry point, session state manager, page router, and CSS
-    ├── data/
-    │   ├── countries.json      # Offline country names, ISO codes, and default currencies
-    │   ├── cities5000.json     # Offline global city dataset (population >= 5,000)
-    │   └── us_states.json      # Offline US state codes and names
-    ├── ui/
-    │   ├── components.py       # Shared page header, error modal popup, and footer
-    │   ├── page1_upload.py     # Upload screen: sample ledger preview, location picker, and file uploader
-    │   └── page2_ledger.py     # Dashboard screen: date filter, KPI cards, Plotly charts, and category tables
-    └── core/
-        ├── validator.py        # File checks, delimiter detection, PII removal, and column mapping
-        ├── normaliser.py       # Sign standardisation, card bill payment removal, and deduplication
-        ├── categoriser.py      # Transaction categorisation, transit/subscription detection, and refund matching
-        ├── analytics.py        # Dashboard metrics, monthly averages, and chart data preparation
-        └── sample_data.py      # Built-in 6-month, 3-card sample dataset for the demo mode
+    ├── app.py                   # Entry point, session state, and 5-minute inactivity watchdog
+    ├── core/
+    │   ├── validator.py         # Multi-format parser, PII scrubber, and validation rules
+    │   ├── normaliser.py        # Sign polarity alignment, payment filtering, deduplication
+    │   ├── categoriser.py       # 9-stage global & multi-currency categorization waterfall
+    │   ├── analytics.py         # KPI calculations, boundary-month trimming, aggregations
+    │   ├── exporter.py          # In-memory executive PDF and AutoFiltered Excel generators
+    │   └── sample_data.py       # 3-card synthetic NYC demo dataset
+    ├── data/                    # Offline GeoNames city, US state, and country lookups
+    └── ui/
+        ├── components.py        # Shared header, footer, and floating validation error modal
+        ├── page1_upload.py      # Location selector, demo launcher, and file upload workflow
+        └── page2_ledger.py      # Interactive KPIs, Plotly charts, category tables, and exports
+```
 
+## Privacy & Ephemeral Session Architecture
 
-## Running Locally
+* **Zero Persistence:** No database, server-side file storage, cookies, or local browser storage are used. All parsed data exists solely in `st.session_state` RAM for the active WebSocket session.
+* **Automatic 5-Minute Inactivity Wipe (`src/app.py`):** A lightweight `@st.fragment(run_every="30s")` watchdog monitors `last_active_ts`. After 300 seconds (5 minutes) of inactivity, `reset_session()` wipes all session keys, invokes `gc.collect()` to release DataFrame memory immediately, and returns to Page 1.
+* **Immediate Raw Byte Disposal (`src/core/validator.py`):** Raw file bytes are deleted (`del raw_bytes`) and garbage-collected immediately after extracting only scrubbed transaction columns; raw uploaded files are never stored in session state.
+* **Telemetry & Traceback Suppression (`.streamlit/config.toml`):** `gatherUsageStats = false` disables telemetry, and `showErrorDetails = false` prevents raw stack traces or data snippets from rendering in the UI.
+* **System Browser Routing (`index.html`):** Redirects visitors straight to the live app URL and breaks out of Android in-app webviews via `intent://` so standard browser download behavior works reliably across devices.
 
-1. Create and activate a virtual environment:
-   ```
-        python3 -m venv .venv
-        source .venv/bin/activate
-   ```
+## Data Ingestion & Validation Pipeline (`src/core/validator.py`)
 
-2. Install required packages:
+1. **File & Size Checks:** Accepts `.csv`, `.xls`, and `.xlsx` files up to **10 MB** per file; rejects PDFs, empty files, and unsupported formats.
+2. **Multi-Sheet Excel & Metadata Header Detection:**
+   * For `.xls` (`xlrd`) and `.xlsx` (`openpyxl`), scans all sheets by cell contents (ignoring tab names) within the first 30 rows to locate valid transaction headers (`Date` + ≥ 2 transaction keywords) and concatenates all matching transaction sheets.
+   * For `.csv`, sniffs delimiters (`,`, `;`, `\t`, `|`) and skips leading bank statement metadata lines.
+3. **Automated PII & Balance Column Removal:**
+   * Drops columns matching sensitive headers (`card number`, `account number`, `ssn`, `iban`, `routing`, `address`, `email`, `phone`, `running balance`, etc.).
+   * Scrubs embedded account/CIF/IBAN/IFSC/SSN/email/phone strings and Luhn-validated card PANs from `Description`.
+4. **Data-Driven Date Column Selection:**
+   * Uses the single date column if only one exists.
+   * When multiple date columns exist (e.g., Transaction Date vs. Posted Date), compares parsed dates row-by-row and selects the column with later settled dates (`>=`).
+5. **Cross-File Consistency Rules:**
+   * Rejects uploads containing mixed currencies across files.
+   * Enforces a maximum **366-day (12-month)** span from earliest to latest settled date across all uploaded files combined.
 
-        pip install -r requirements.txt
+## Normalisation & Categorisation (`normaliser.py` & `categoriser.py`)
 
-3. Start the app:
+* **Sign Polarity & Payment Exclusion:** Standardizes purchases as positive (`+`) and refunds/credits as negative (`-`), while stripping card bill payments (`AUTOPAY`, `PAYMENT THANK YOU`, etc.) to prevent double-counting.
+* **Exact-Date Deduplication:** Deduplicates copied sheets and overlapping boundary rows on `(NormDate, NormDesc, NormAmt, OccurrenceRank)` without removing legitimate repeat or recurring charges across dates.
+* **9-Stage Categorisation Waterfall:** Combines behavioral local transit detection (≤ 35th percentile fare size), bank category mapping, cross-card merchant consensus, universal keyword/fuzzy matching (`rapidfuzz`), exact-amount recurring subscription detection (≥ 2 months), Haversine distance out-of-town travel detection (`≥ 100 km / 62.14 mi`), and refund-to-purchase category synchronization.
 
-        streamlit run src/app.py
+## Analytics & In-Memory Exports (`analytics.py` & `exporter.py`)
 
-**Offline Location Data:** Country, state, and city dropdowns load from the local JSON files in `src/data/` so the app starts quickly. If those files are missing, it automatically falls back to the `geonamescache` library.
+* **Boundary Month Trimming:** When a ≤ 366-day window spans 13 calendar months due to ≤ 3 carry-over rows on an edge month, trims the spillover month from the month denominator so monthly averages remain accurate.
+* **Dynamic Page 2 Exports (`io.BytesIO()`):**
+  * **Summary Report (`.pdf`):** Built with `matplotlib` + `fpdf2` containing KPI cards, Top 3 Non-Housing Categories, high-DPI Monthly Net Spend and Category Share charts, the 8-row Category Summary table, and the Sub-Category Breakdown table.
+  * **All Transactions (`.xlsx`):** Built with `openpyxl` as a single frozen-header, AutoFiltered worksheet (`All Transactions`) with card color-tinting matching the dashboard.
 
-## Data Flow Through the App
+## Local Setup
 
-Uploaded files stay only in temporary browser session memory (`st.session_state`) and are never saved to a database or disk. Every upload goes through four steps in `src/core/`:
-
-    1. validator.py   -> Checks file rules, strips personal info, and finds the right columns
-    2. normaliser.py  -> Fixes +/- signs, removes card bill payments, and removes duplicate rows
-    3. categoriser.py -> Sorts each purchase into 1 of 8 categories and matches refunds
-    4. analytics.py   -> Calculates monthly averages, summary cards, and chart data
-
-
-### 1. File Checks and Privacy Cleanup (`src/core/validator.py`)
-* **File and Table Reading:** Accepts `.csv` files up to 10 MB each (rejects `.pdf` files). Automatically detects how columns are separated (comma, semicolon, tab, or `|`), skips extra statement text at the top of a file, and ignores blank summary rows at the bottom.
-* **Automatic Privacy Cleanup:**
-  * Removes sensitive or non-expense columns right away (card numbers, account numbers, SSNs, national IDs, names, addresses, emails, phone numbers, bank routing/IBAN/IFSC codes, check numbers, and running account balances).
-  * Scans transaction descriptions and removes any hidden card numbers, bank codes, SSNs, emails, phone numbers, or account IDs while keeping merchant names and city locations.
-* **Smart Column Matching:** Finds `Date`, `Description`, `BankCategory`, `TransactionType`, and `Amount` (or separate `Debit`/`Credit` and `DR`/`CR` columns) even when banks use different column names. Supports `DD/MM/YYYY` dates for non-US countries, global currency symbols, and negative numbers in parentheses like `($25.00)`.
-
-### 2. Cleaning and Merging Files (`src/core/normaliser.py`)
-* **Fixing +/- Signs:** Some banks export purchases as positive numbers and others export them as negative numbers. For single-amount columns, the app checks payment rows (like `Autopay` or `Payment Thank You`) or common sign patterns so purchases are always **positive** and refunds are always **negative**.
-* **Removing Bill Payments and Duplicates:** Removes credit card bill payments, reward credits, and `$0` rows. Also removes duplicate transactions when uploaded files overlap, matching by date, merchant name, amount, and order.
-
-### 3. Sorting into Categories (`src/core/categoriser.py`)
-Each transaction is placed into one of 8 categories (`Travel & Vacation`, `Housing & Utilities`, `Groceries`, `Restaurants & Dining`, `Transportation`, `Subscriptions & Installments`, `Shopping`, `Fees & Misc`) in this order:
-
-1. **Local Public Transit:** Spots local subway, bus, or train agencies when a merchant has 2 or more small fares (in the bottom 35% of spend) under Travel, Utilities, or Misc.
-2. **Bank Category Label:** Uses the category already provided by your bank (via exact and close text matching). Generic `Shopping` labels can still be improved by the next two steps.
-3. **Cross-Card Matching and Keywords:** If one card labels a merchant (for example, as `Groceries`), that same category is applied to that merchant on your other cards. Otherwise, the app checks common merchant keywords (such as `pharmacy`, `bakery`, or `airline`).
-4. **Default Bucket:** Any remaining everyday card purchases default to `Shopping`.
-5. **Card Fee Rescue:** Explicit card fees (annual, late, overdraft, or foreign transaction fees) are moved into `Fees & Misc`.
-6. **Transportation Types:** Splits `Transportation` into `Rideshare`, `Gas & Car Insurance`, or `Public Transit`.
-7. **Recurring Subscriptions:** Finds merchants charging the exact same amount in 2 or more separate months and moves generic `Shopping` items into `Subscriptions & Installments`.
-8. **Out-of-Town Travel:** For uncategorised `Shopping` purchases with a city or country in the description, checks how far it is from your home city and moves purchases **100 km (~62 miles) or more** away into `Travel & Vacation`.
-9. **Refund Matching:** Links every refund or return back to its matching purchase so both share the exact same category.
-
-### 4. Dashboard Summary and Charts (`src/core/analytics.py`, `src/ui/page2_ledger.py`)
-* **Accurate Monthly Averages:** A 1-year export downloaded mid-month (like Jan 15 to Jan 14) spans across 13 calendar months. When one of those end months only has 1 to 3 leftover transactions, the app divides by 12 months instead of 13 so your monthly average stays accurate, while still counting every transaction in your total spend.
-* **Date Range Filter:** Filter any custom window (`YYYY/MM/DD`) to recalculate all numbers and charts on the fly.
-* **Summary Cards:** Shows Total Net Spend, Core Monthly Average (excluding travel), Travel & Vacation total, and your Top 3 spending categories (excluding housing so rent does not hide everyday habits).
-* **Visual Charts:** Includes a monthly net spend bar chart, a category share doughnut chart, and a Top 5 Merchants chart per card (with refunds subtracted).
-* **Category Transaction Tables:** Expand any category to inspect individual transactions, color-coded by which card file they came from.
-* **Anonymous Usage Counts (`src/app.py`):** Logs three basic page events (`app_opened`, `demo_ledger_viewed`, `real_ledger_generated`) via Umami without cookies or any financial or personal data.
-
-
-
---- 
-
-## Validation and Rejection Rules
-
-| Check | When It Triggers | Message Shown to User |
-| :--- | :--- | :--- |
-| **PDF File** | File ends with `.pdf` | File rejected: PDF statement files are not supported. Please upload a raw card transactions CSV file. |
-| **Unsupported File Type** | File does not end with `.csv` | File rejected: Only CSV files are accepted. Please upload a raw card transactions CSV file. |
-| **File Size** | File is larger than 10 MB | File rejected: File is too large (max 10 MB). Please upload a raw card transactions CSV file. |
-| **Empty or Unreadable File** | 0 bytes, unsupported text encoding, or unreadable table | File rejected: The uploaded file is empty or unreadable. *(or could not be decoded / parse transaction rows)* |
-| **Missing Columns** | Fewer than 3 usable columns remain, or `Date`, `Description`, or `Amount` cannot be found | File rejected: Invalid or missing transaction columns. *(or transaction details)* |
-| **Invalid Dates** | No valid rows remain, or any date cell cannot be parsed | File rejected: No valid transaction rows found. *(or Invalid or missing transaction dates.)* |
-| **Mixed Currencies** | Uploaded files contain more than one currency symbol or code | File rejected: Mixed currencies detected (...). Please upload a raw card transactions CSV file. |
-| **Date Range Over 12 Months** | Earliest and latest transactions span more than 366 days | File rejected: Date window exceeds 12 months (maximum 12 months allowed). Please upload a raw card transactions CSV file. |
-| **No Expense Rows** | Only `0.00` transactions remain across uploaded files | File rejected: No valid expense transactions found in the uploaded file. Please upload a raw card transactions CSV file. |
+```bash
+pip install -r requirements.txt
+streamlit run src/app.py
+```
 
